@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Library.Models;
@@ -8,35 +7,51 @@ using Library.Transport;
 
 namespace CityFoundation.Rendering;
 
-/// <summary>Retained drawings: static geometry is cached, moving actors update only their transforms.</summary>
+/// <summary>Cached upright sprites, a shared ground projection and stable depth ordering. Models remain X/Y.</summary>
 public sealed class CityMapLayer : FrameworkElement
 {
     private readonly World world;
     private readonly double cellPixels;
     private readonly VisualCollection visuals;
-    private readonly DrawingVisual buildings = new(), preview = new(), selectedRoute = new(), selection = new();
+    private readonly DrawingVisual ground = new(), preview = new(), selectedRoute = new(), selection = new();
     private readonly TranslateTransform selectionPosition = new();
     private readonly Dictionary<Guid, ActorVisual> actors = new();
+    private readonly List<SceneItem> scene = new();
+    private readonly Dictionary<(BuildingKind Kind, int Variant), Drawing> buildingSprites = new();
+    private readonly Dictionary<(ActorKind Kind, int X, int Y), Drawing> actorSprites = new();
     private IReadOnlyList<RoadCell>? previousPreview, previousSelectedRoute;
     private CityState? previousCity;
-    private long buildingRevision = -1, lastTimestamp;
+    private long buildingRevision = -1, lastTimestamp, order;
     private int buildingCount = -1, generation;
-    private readonly Typeface typeface = new("Segoe UI");
-    private static readonly Brush Home = Brush(82, 173, 135), Work = Brush(207, 159, 65), School = Brush(155, 121, 221);
-    private static readonly Brush Foot = Brush(247, 215, 108), Car = Brush(90, 179, 255), Bus = Brush(80, 220, 170), Blocked = Brush(255, 90, 90);
-
     public CityMapLayer(World world, double cellPixels)
     {
         this.world = world; this.cellPixels = cellPixels;
-        visuals = new VisualCollection(this) { buildings, preview, selectedRoute, selection };
+        visuals = new VisualCollection(this) { ground, preview, selectedRoute, selection };
         selection.Transform = selectionPosition;
         using var dc = selection.RenderOpen();
-        dc.DrawEllipse(null, Pen(Brushes.White, .012), new Point(), .11 * cellPixels, .11 * cellPixels);
+        dc.DrawEllipse(null, Pen(Brushes.Ivory, .018), new Point(), .15 * cellPixels, .15 * cellPixels);
         selection.Opacity = 0;
     }
     protected override int VisualChildrenCount => visuals.Count;
     protected override Visual GetVisualChild(int index) => visuals[index];
-
+    public RoadCell? PickBuilding(Point groundPoint)
+    {
+        for (int i = scene.Count - 1; i >= 0; i--)
+            if (scene[i].Cell is { } cell && Contains(scene[i], groundPoint)) return cell;
+        return null;
+    }
+    public Guid? PickResident(Point groundPoint)
+    {
+        for (int i = scene.Count - 1; i >= 0; i--)
+        {
+            if (!Contains(scene[i], groundPoint)) continue;
+            if (scene[i].Cell != null) return null;
+            if (scene[i] is ActorVisual actor && actor.Visual.Opacity > 0)
+                return actor.Kind is ActorKind.Person or ActorKind.BlockedPerson ? actor.Id : world.City.Residents.FirstOrDefault(p => p.IsAlive && p.CurrentVehicleId == actor.Id)?.Id;
+        }
+        return null;
+    }
+    private static bool Contains(SceneItem item, Point point) => item.Visual.Transform.Inverse is { } inverse && item.Visual.ContentBounds.Contains(inverse.Transform(point));
     public void Refresh(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
     {
         long now = Stopwatch.GetTimestamp();
@@ -49,7 +64,6 @@ public sealed class CityMapLayer : FrameworkElement
         }
         if (!ReferenceEquals(previousPreview, route))
         { previousPreview = route; DrawRoute(preview, route, Brushes.LightGreen); }
-
         Resident? selectedPerson = null;
         Vehicle? selectedVehicle = null;
         generation++;
@@ -71,7 +85,13 @@ public sealed class CityMapLayer : FrameworkElement
         }
         foreach (var actor in actors.Values)
             if (actor.Generation != generation && actor.Visual.Opacity != 0) actor.Visual.Opacity = 0;
-
+        scene.Sort(DepthComparer.Instance);
+        for (int i = 0; i < scene.Count; i++)
+        {
+            int target = i + 3;
+            if (ReferenceEquals(visuals[target], scene[i].Visual)) continue;
+            visuals.Remove(scene[i].Visual); visuals.Insert(target, scene[i].Visual);
+        }
         var chosenRoute = (selectedVehicle?.Journey ?? selectedPerson?.Journey)?.Route;
         if (!ReferenceEquals(previousSelectedRoute, chosenRoute))
         { previousSelectedRoute = chosenRoute; DrawRoute(selectedRoute, chosenRoute, Brushes.Orange); }
@@ -83,64 +103,52 @@ public sealed class CityMapLayer : FrameworkElement
         }
         else selection.Opacity = 0;
     }
-
     private void RebuildBuildings()
     {
-        using var dc = buildings.RenderOpen();
-        var outline = Pen(Brushes.Black, .025);
-        var entrance = Pen(Brushes.LightGray, .03);
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        for (int i = scene.Count - 1; i >= 0; i--)
+            if (scene[i] is not ActorVisual) { visuals.Remove(scene[i].Visual); scene.RemoveAt(i); }
+        using var dc = ground.RenderOpen();
+        var entrance = Pen(new SolidColorBrush(Color.FromRgb(200, 186, 150)), .10);
         foreach (var building in world.City.Buildings)
         {
-            var rect = new Rect((building.Cell.X + .12) * cellPixels, (building.Cell.Y + .12) * cellPixels, .76 * cellPixels, .76 * cellPixels);
-            dc.DrawRoundedRectangle(building.Kind == BuildingKind.Home ? Home : building.Kind == BuildingKind.Workplace ? Work : School,
-                outline, rect, .12 * cellPixels, .12 * cellPixels);
-            string letter = building.Kind switch { BuildingKind.Home => "Д", BuildingKind.Workplace => "Р", BuildingKind.School => "Ш", BuildingKind.College => "К", _ => "У" };
-            var text = new FormattedText(letter, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, .55 * cellPixels, Brushes.White, dpi);
-            dc.DrawText(text, new Point(rect.X + (rect.Width - text.Width) / 2, rect.Y + (rect.Height - text.Height) / 2));
-            dc.DrawLine(entrance, Center(building.Cell), Center(building.Entrance));
+            var item = new SceneItem { Order = order++, Cell = building.Cell };
+            var center = Center(building.Cell); item.Translation.X = center.X; item.Translation.Y = center.Y;
+            item.Depth = center.X + center.Y;
+            int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
+            if (!buildingSprites.TryGetValue((building.Kind, variant), out var sprite))
+                buildingSprites[(building.Kind, variant)] = sprite = StylizedArt.Building(building.Kind, variant, cellPixels);
+            using (var drawing = item.Visual.RenderOpen()) drawing.DrawDrawing(sprite);
+            visuals.Insert(visuals.Count - 1, item.Visual); scene.Add(item);
+            dc.DrawLine(entrance, center, Center(building.Entrance));
         }
     }
-
     private void UpdateActor(Guid id, MapPosition position, int dx, int dy, ActorKind kind, double seconds)
     {
         if (!actors.TryGetValue(id, out var actor))
         {
-            actor = new ActorVisual(); actors.Add(id, actor);
+            actor = new ActorVisual { Order = order++, Id = id }; actors.Add(id, actor); scene.Add(actor);
             visuals.Insert(visuals.Count - 1, actor.Visual);
         }
-        actor.Generation = generation;
-        if (actor.Kind != kind)
-        {
-            actor.Kind = kind;
-            using var dc = actor.Visual.RenderOpen();
-            bool person = kind is ActorKind.Person or ActorKind.BlockedPerson;
-            bool bus = kind is ActorKind.Bus or ActorKind.BlockedBus;
-            Brush brush = kind is ActorKind.BlockedPerson or ActorKind.BlockedCar or ActorKind.BlockedBus ? Blocked : person ? Foot : bus ? Bus : Car;
-            if (person) dc.DrawEllipse(brush, Pen(Brushes.Black, .008), new Point(), .035 * cellPixels, .035 * cellPixels);
-            else
-            {
-                double length = (bus ? .44 : .27) * cellPixels, width = (bus ? .105 : .085) * cellPixels;
-                dc.DrawRoundedRectangle(brush, Pen(Brushes.Black, .012), new Rect(-length / 2, -width / 2, length, width), .02 * cellPixels, .02 * cellPixels);
-            }
-        }
         if (dx == 0 && dy == 0) dx = 1;
+        actor.Generation = generation;
+        if (actor.Kind != kind || actor.Dx != dx || actor.Dy != dy)
+        {
+            actor.Kind = kind; actor.Dx = dx; actor.Dy = dy;
+            if (!actorSprites.TryGetValue((kind, dx, dy), out var sprite))
+                actorSprites[(kind, dx, dy)] = sprite = StylizedArt.Actor(kind is ActorKind.Person or ActorKind.BlockedPerson,
+                    kind is ActorKind.Bus or ActorKind.BlockedBus, kind is ActorKind.BlockedPerson or ActorKind.BlockedCar or ActorKind.BlockedBus, dx, dy, cellPixels);
+            using var dc = actor.Visual.RenderOpen(); dc.DrawDrawing(sprite);
+        }
         double target = Math.Atan2(dy, dx) * 180 / Math.PI;
         if (!actor.Initialized) { actor.Angle = target; actor.Initialized = true; }
-        else
-        {
-            double difference = (target - actor.Angle + 540) % 360 - 180;
-            actor.Angle += difference * Math.Min(1, seconds * 18);
-        }
-        bool pedestrian = kind is ActorKind.Person or ActorKind.BlockedPerson;
-        double offset = (pedestrian ? .24 : .0875) * cellPixels;
+        else { double difference = (target - actor.Angle + 540) % 360 - 180; actor.Angle += difference * Math.Min(1, seconds * 18); }
+        double offset = (kind is ActorKind.Person or ActorKind.BlockedPerson ? .24 : .0875) * cellPixels;
         double radians = actor.Angle * Math.PI / 180;
-        actor.Rotation.Angle = actor.Angle;
         actor.Translation.X = position.X * cellPixels - Math.Sin(radians) * offset;
         actor.Translation.Y = position.Y * cellPixels + Math.Cos(radians) * offset;
+        actor.Depth = actor.Translation.X + actor.Translation.Y;
         actor.Visual.Opacity = 1;
     }
-
     private void DrawRoute(DrawingVisual visual, IReadOnlyList<RoadCell>? route, Brush brush)
     {
         using var dc = visual.RenderOpen();
@@ -154,25 +162,39 @@ public sealed class CityMapLayer : FrameworkElement
     {
         if (trip is null || trip.Route.Count < 2) return (1, 0);
         int index = Math.Min(trip.SegmentIndex, trip.Route.Count - 2);
-        var a = trip.Route[index]; var b = trip.Route[index + 1];
-        return (b.X - a.X, b.Y - a.Y);
+        var a = trip.Route[index]; var b = trip.Route[index + 1]; return (b.X - a.X, b.Y - a.Y);
     }
     private Point Point(MapPosition position) => new(position.X * cellPixels, position.Y * cellPixels);
     private Point Center(RoadCell cell) => new((cell.X + .5) * cellPixels, (cell.Y + .5) * cellPixels);
     private Pen Pen(Brush brush, double width) { var pen = new Pen(brush, width * cellPixels); pen.Freeze(); return pen; }
-    private static SolidColorBrush Brush(byte r, byte g, byte b) { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
     private enum ActorKind { None, Person, BlockedPerson, Car, BlockedCar, Bus, BlockedBus }
-    private sealed class ActorVisual
+    private class SceneItem
     {
         public DrawingVisual Visual { get; } = new();
-        public RotateTransform Rotation { get; } = new();
         public TranslateTransform Translation { get; } = new();
+        public double Depth { get; set; }
+        public long Order { get; set; }
+        public RoadCell? Cell { get; init; }
+        public Point Position => new(Translation.X, Translation.Y);
+        public SceneItem()
+        {
+            var group = new TransformGroup(); group.Children.Add(new MatrixTransform(IsometricProjection.UprightMatrix)); group.Children.Add(Translation);
+            Visual.Transform = group;
+        }
+    }
+    private sealed class ActorVisual : SceneItem
+    {
+        public Guid Id { get; init; }
         public ActorKind Kind { get; set; }
+        public int Dx { get; set; }
+        public int Dy { get; set; }
         public int Generation { get; set; }
         public bool Initialized { get; set; }
         public double Angle { get; set; }
-        public Point Position => new(Translation.X, Translation.Y);
-        public ActorVisual()
-        { var group = new TransformGroup(); group.Children.Add(Rotation); group.Children.Add(Translation); Visual.Transform = group; }
+    }
+    private sealed class DepthComparer : IComparer<SceneItem>
+    {
+        public static readonly DepthComparer Instance = new();
+        public int Compare(SceneItem? a, SceneItem? b) { int result = a!.Depth.CompareTo(b!.Depth); return result != 0 ? result : a.Order.CompareTo(b.Order); }
     }
 }

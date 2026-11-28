@@ -53,14 +53,16 @@ public class MotionRegressionTests
                 var layer = new CityMapLayer(world, pixels) { Width = 100, Height = 100 };
                 layer.Measure(new Size(100, 100)); layer.Arrange(new Rect(0, 0, 100, 100)); layer.Refresh(null, null);
                 var visual = (DrawingVisual)VisualTreeHelper.GetChild(layer, 3);
-                Assert.True(visual.Drawing.Bounds.Height / pixels < .15, "Bus is wider than its traffic lane.");
+                Assert.True(visual.Drawing.Bounds.Width / pixels < .53 && visual.Drawing.Bounds.Height / pixels < .45,
+                    "Isometric bus exceeds its projected footprint and body height.");
                 Matrix before = visual.Transform.Value;
                 for (int i = 0; i < 10; i++) layer.Refresh(null, null);
                 Assert.Equal(before, visual.Transform.Value);
                 world.City.Residents.Add(new Resident { Id = Guid.NewGuid(), Activity = ResidentActivity.Walking, Position = new(3.5, 3.5) });
                 layer.Refresh(null, null);
-                var pedestrian = (DrawingVisual)VisualTreeHelper.GetChild(layer, 4);
-                Assert.True(pedestrian.Drawing.Bounds.Width / pixels < .1, "Pedestrian marker exceeds a metre in width.");
+                var pedestrian = (DrawingVisual)VisualTreeHelper.GetChild(layer, 3);
+                Assert.True(pedestrian.Drawing.Bounds.Width / pixels < .13 && pedestrian.Drawing.Bounds.Height / pixels < .22,
+                    "Pedestrian sprite exceeds its human-scale footprint or height.");
             }
             catch (Exception ex) { failure = ex; }
         }) { IsBackground = true };

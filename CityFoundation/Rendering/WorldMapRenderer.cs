@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 using System.Threading;
 using System.Threading.Tasks;
 using Library.Models;
@@ -23,18 +22,17 @@ public class WorldMapRenderer : IDisposable
     private const double MaxZoom = 24;
     private const double InitialZoom = 1;
 
-    private const double TileGridZoom = 0.7;
 
     private readonly Canvas viewport;
     private readonly Canvas content;
 
+    private readonly MatrixTransform projection = new();
     private readonly ScaleTransform scale = new();
     private readonly TranslateTransform translate = new();
 
-    private Rectangle? constructionGrid;
     private RoadMapLayer? roadLayer;
-    private Panel? tileGrid;
     private CityMapLayer? cityLayer;
+    private NatureMapLayer? natureLayer;
     private Action<RoadCell>? mapAction;
     private Point dragStart;
     private bool hasDragged;
@@ -87,6 +85,7 @@ public class WorldMapRenderer : IDisposable
     {
         isToolActive = true;
         isErasing = true;
+        UpdateLod();
     }
     //выбирается размер кисти и режим рисования
     public void SetPaintBrush(Color color, int size, double opacity = 0.85)
@@ -95,6 +94,7 @@ public class WorldMapRenderer : IDisposable
         selectedRoadDirection = RoadDirection.TwoWay;
         isToolActive = true;
         isErasing = false;
+        UpdateLod();
     }
 
     public void SetRoadTool(RoadType type, RoadDirection direction)
@@ -103,12 +103,14 @@ public class WorldMapRenderer : IDisposable
         selectedRoadDirection = direction;
         isToolActive = true;
         isErasing = false;
+        UpdateLod();
     }
 
     //отключает активные элементы
     public void ClearPaintBrush()
     {
         mapAction = null;
+        roadLayer?.SetHover(null, ConstructionGrid.CellSize * CellPixelSize);
         isToolActive = false;
         isErasing = false;
         bool cancelPreview = roadEdit != null;
@@ -117,18 +119,21 @@ public class WorldMapRenderer : IDisposable
         StopPainting();
         if (cancelPreview) { RedrawRoads(); Feedback(NotificationLevel.Information, "Действие отменено", "Предпросмотр дороги отменён. Изменения этого движения мыши не сохранены."); }
         Mouse.OverrideCursor = null;
+        UpdateLod();
     }
 
     public void SetMapTool(Action<RoadCell> action)
-    { ClearPaintBrush(); mapAction = action; Mouse.OverrideCursor = Cursors.Cross; }
+    { ClearPaintBrush(); mapAction = action; Mouse.OverrideCursor = Cursors.Cross; UpdateLod(); }
 
-    public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route) => cityLayer?.Refresh(selected, route);
+    public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route)
+    { cityLayer?.Refresh(selected, route); natureLayer?.RefreshObstacles(); }
 
     public void FocusPosition(MapPosition position, double zoom = 12)
     {
         scale.ScaleX = scale.ScaleY = Math.Clamp(zoom, MinZoom, MaxZoom);
-        translate.X = (ViewportInsets.Left + viewport.ActualWidth - ViewportInsets.Right) / 2 - position.X * ConstructionGrid.CellSize * CellPixelSize * scale.ScaleX;
-        translate.Y = (ViewportInsets.Top + viewport.ActualHeight - ViewportInsets.Bottom) / 2 - position.Y * ConstructionGrid.CellSize * CellPixelSize * scale.ScaleY;
+        var point = projection.Transform(new Point(position.X * ConstructionGrid.CellSize * CellPixelSize, position.Y * ConstructionGrid.CellSize * CellPixelSize));
+        translate.X = (ViewportInsets.Left + viewport.ActualWidth - ViewportInsets.Right) / 2 - point.X * scale.ScaleX;
+        translate.Y = (ViewportInsets.Top + viewport.ActualHeight - ViewportInsets.Bottom) / 2 - point.Y * scale.ScaleY;
         ClampTranslation(); UpdateLod();
     }
 
@@ -139,8 +144,13 @@ public class WorldMapRenderer : IDisposable
         double minX = buildings.Min(b => b.Cell.X), maxX = buildings.Max(b => b.Cell.X);
         double minY = buildings.Min(b => b.Cell.Y), maxY = buildings.Max(b => b.Cell.Y);
         double pixels = ConstructionGrid.CellSize * CellPixelSize;
-        double zoom = Math.Min(Math.Max(100, viewport.ActualWidth - ViewportInsets.Left - ViewportInsets.Right) * .9 / ((maxX - minX + 8) * pixels),
-            Math.Max(100, viewport.ActualHeight - ViewportInsets.Top - ViewportInsets.Bottom) * .9 / ((maxY - minY + 8) * pixels));
+        var corners = new[] { projection.Transform(new Point(minX * pixels, minY * pixels)),
+            projection.Transform(new Point(maxX * pixels, minY * pixels)), projection.Transform(new Point(minX * pixels, maxY * pixels)),
+            projection.Transform(new Point(maxX * pixels, maxY * pixels)) };
+        double spanX = corners.Max(p => p.X) - corners.Min(p => p.X) + 10 * pixels;
+        double spanY = corners.Max(p => p.Y) - corners.Min(p => p.Y) + 10 * pixels;
+        double zoom = Math.Min(Math.Max(100, viewport.ActualWidth - ViewportInsets.Left - ViewportInsets.Right) * .9 / spanX,
+            Math.Max(100, viewport.ActualHeight - ViewportInsets.Top - ViewportInsets.Bottom) * .9 / spanY);
         FocusPosition(new((minX + maxX + 1) / 2, (minY + maxY + 1) / 2), zoom);
     }
 
@@ -157,6 +167,7 @@ public class WorldMapRenderer : IDisposable
         this.content = content;
 
         TransformGroup transform = new();
+        transform.Children.Add(projection);
         transform.Children.Add(scale);
         transform.Children.Add(translate);
 
@@ -166,7 +177,7 @@ public class WorldMapRenderer : IDisposable
 
         RenderOptions.SetBitmapScalingMode(
             content,
-            BitmapScalingMode.LowQuality);
+            BitmapScalingMode.HighQuality);
 
 
         viewport.MouseLeftButtonDown += OnMouseDown;
@@ -181,7 +192,13 @@ public class WorldMapRenderer : IDisposable
         viewport.LostMouseCapture += OnLostMouseCapture;
     }
 
-    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e) { if (currentWorld != null) CenterMap(); }
+    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (currentWorld == null) return;
+        translate.X += (e.NewSize.Width - e.PreviousSize.Width) / 2;
+        translate.Y += (e.NewSize.Height - e.PreviousSize.Height) / 2;
+        ClampTranslation();
+    }
     private void OnLostMouseCapture(object sender, MouseEventArgs e) { StopPainting(); isDragging = false; Mouse.OverrideCursor = null; }
 
     public void Dispose()
@@ -240,19 +257,19 @@ public class WorldMapRenderer : IDisposable
             isPainting = false;
 
 
-            constructionGrid = null;
-            tileGrid = null;
+            natureLayer = null;
+            cityLayer = null;
 
             content.Width = world.TotalCellWidth * CellPixelSize;
             content.Height = world.TotalCellHeight * CellPixelSize;
 
+            projection.Matrix = IsometricProjection.GroundMatrix(content.Height);
             CenterMap();
 
-            DrawTileGrid(tileSize);
-            // Строительная сетка мира скрыта. Отдельная сетка появится только рядом с дорогами.
-            constructionGrid = null;
             roadLayer = null;
 
+            natureLayer = new NatureMapLayer(world, CellPixelSize) { Width = content.Width, Height = content.Height, IsHitTestVisible = false };
+            Panel.SetZIndex(natureLayer, 25); content.Children.Add(natureLayer);
             UpdateLod();
             RedrawRoads();
             cityLayer = new CityMapLayer(world, ConstructionGrid.CellSize * CellPixelSize)
@@ -293,16 +310,17 @@ public class WorldMapRenderer : IDisposable
                 Image image = new()
                 {
                     Source = bitmap,
-                    Width = tileSize,
-                    Height = tileSize,
+                    Width = tileSize + 2 * CellPixelSize,
+                    Height = tileSize + 2 * CellPixelSize,
                     Stretch = Stretch.Fill,
                     IsHitTestVisible = false,
                     SnapsToDevicePixels = true
                 };
 
-                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
-                Canvas.SetLeft(image, tile.X * tileSize);
-                Canvas.SetTop(image, tile.Y * tileSize);
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                // Matching neighbouring pixels overlap, hiding antialiased cracks after projection.
+                Canvas.SetLeft(image, tile.X * tileSize - CellPixelSize);
+                Canvas.SetTop(image, tile.Y * tileSize - CellPixelSize);
                 Panel.SetZIndex(image, 0);
                 content.Children.Add(image);
             }, System.Windows.Threading.DispatcherPriority.Background, token);
@@ -316,77 +334,11 @@ public class WorldMapRenderer : IDisposable
         ResourceLayer resourceLayers,
         CancellationToken cancellationToken)
     {
-        int size = WorldTile.ChunkCount * WorldChunk.Size;
-
-        int stride = size * 3;
-        byte[] pixels = new byte[size * stride];
-
-        for (int y = 0; y < size; y++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            int chunkY = y / WorldChunk.Size;
-            int cellY = y % WorldChunk.Size;
-
-            for (int x = 0; x < size; x++)
-            {
-                int chunkX = x / WorldChunk.Size;
-                int cellX = x % WorldChunk.Size;
-
-                ChunkCell cell =
-                    tile.Chunks[chunkX, chunkY]
-                        .Cells[cellX, cellY];
-
-                Color color = GetTerrainColor(cell);
-                if (cell.ResourceDepositId != 0 && deposits.TryGetValue(cell.ResourceDepositId, out var deposit))
-                    color = ApplyResourceDots(color, deposit, resourceLayers, x + tile.X * size, y + tile.Y * size);
-
-                color = ApplySlopeShading(
-                    color,
-                    cell.Slope,
-                    cell.Height);
-
-                int index = y * stride + x * 3;
-
-                // BGR
-                pixels[index] = color.B;
-                pixels[index + 1] = color.G;
-                pixels[index + 2] = color.R;
-            }
-        }
-
-        WriteableBitmap bitmap = new(
-            size,
-            size,
-            96,
-            96,
-            PixelFormats.Bgr24,
-            null);
-
-        bitmap.WritePixels(
-            new Int32Rect(0, 0, size, size),
-            pixels,
-            stride,
-            0);
-
-        bitmap.Freeze();
-
-        return bitmap;
+        return PainterlyTerrain.CreateTile(currentWorld!, tile, cancellationToken, (color, cell, x, y) =>
+            cell.ResourceDepositId != 0 && deposits.TryGetValue(cell.ResourceDepositId, out var deposit)
+                ? ApplyResourceDots(color, deposit, resourceLayers, x, y) : color, padding: 1);
     }
 
-
-    // Цвет биома
-    private Color GetTerrainColor(ChunkCell cell)
-    {
-        return cell.Terrain switch
-        {
-            TerrainType.Water => GetWaterColor(cell.Height),
-            TerrainType.Plains => GetPlainsColor(cell.Height),
-            TerrainType.Forest => GetForestColor(cell.Height),
-            TerrainType.Hills => GetHillColor(cell.Height),
-            TerrainType.Mountains => GetMountainColor(cell.Height),
-            _ => Colors.Magenta
-        };
-    }
 
     public async Task SetResourceLayerVisibility(ResourceLayer layer, bool visible)
     {
@@ -423,87 +375,6 @@ public class WorldMapRenderer : IDisposable
         return Blend(baseColor, dot, 0.72);
     }
 
-    private Color GetWaterColor(float height)
-    {
-        double depth = Math.Clamp(Math.Abs(height) / 45.0, 0, 1);
-
-        return Blend(
-            Color.FromRgb(125, 190, 195),
-            Color.FromRgb(20, 55, 105),
-            depth);
-    }
-
-    private Color GetPlainsColor(float height)
-    {
-        double amount = Math.Clamp(height / 3000.0, 0, 1);
-
-        return Blend(
-            Color.FromRgb(139, 174, 99),
-            Color.FromRgb(157, 181, 112),
-            amount);
-    }
-
-    private Color GetForestColor(float height)
-    {
-        double amount = Math.Clamp(height / 3000.0, 0, 1);
-
-        return Blend(
-            Color.FromRgb(39, 91, 58),
-            Color.FromRgb(66, 119, 72),
-            amount);
-    }
-
-    private Color GetHillColor(float height)
-    {
-        double amount = Math.Clamp(height / 3000.0, 0, 1);
-
-        return Blend(
-            Color.FromRgb(139, 119, 85),
-            Color.FromRgb(176, 155, 119),
-            amount);
-    }
-
-    private Color GetMountainColor(float height)
-    {
-        double elevation = Math.Clamp(height / 3000.0, 0, 1);
-
-        if (elevation < 0.65)
-        {
-            return Blend(
-                Color.FromRgb(75, 78, 80),
-                Color.FromRgb(125, 128, 130),
-                elevation / 0.65);
-        }
-
-        return Blend(
-            Color.FromRgb(125, 128, 130),
-            Color.FromRgb(205, 207, 208),
-            (elevation - 0.65) / 0.35);
-    }
-
-
-    private Color ApplySlopeShading(
-    Color color,
-    float slope,
-    float height)
-    {
-        if (height < 0 || slope < 16)
-            return color;
-
-        double amount = Math.Clamp(
-            (slope - 16) / 20.0,
-            0,
-            1);
-
-        amount *= 0.07;
-
-        return Color.FromRgb(
-            (byte)(color.R * (1 - amount)),
-            (byte)(color.G * (1 - amount)),
-            (byte)(color.B * (1 - amount)));
-    }
-
-
     private Color Blend(Color first, Color second, double amount)
     {
         amount = Math.Clamp(amount, 0, 1);
@@ -514,131 +385,14 @@ public class WorldMapRenderer : IDisposable
             (byte)(first.B + (second.B - first.B) * amount));
     }
 
-    // Сетка тайлов
-    private void DrawTileGrid(double tileSize)
-    {
-        if (currentWorld == null)
-            return;
-
-        Canvas grid = new()
-        {
-            Width = content.Width,
-            Height = content.Height,
-            IsHitTestVisible = false
-        };
-
-        SolidColorBrush brush = new(
-            Color.FromArgb(210, 225, 230, 215));
-
-        for (int x = 0; x <= currentWorld.Width; x++)
-        {
-            Line line = new()
-            {
-                X1 = x * tileSize,
-                X2 = x * tileSize,
-                Y1 = 0,
-                Y2 = content.Height,
-                Stroke = brush,
-                StrokeThickness = 0.22
-            };
-
-            grid.Children.Add(line);
-        }
-
-        for (int y = 0; y <= currentWorld.Height; y++)
-        {
-            Line line = new()
-            {
-                X1 = 0,
-                X2 = content.Width,
-                Y1 = y * tileSize,
-                Y2 = y * tileSize,
-                Stroke = brush,
-                StrokeThickness = 0.22
-            };
-
-            grid.Children.Add(line);
-        }
-
-        Panel.SetZIndex(grid, 20);
-
-        content.Children.Add(grid);
-        tileGrid = grid;
-    }
-
-    // Строительная сетка
-    private void DrawConstructionGrid()
-    {
-        double cellSize =
-            ConstructionGrid.CellSize * CellPixelSize;
-
-        Pen pen = new(
-            new SolidColorBrush(
-                Color.FromArgb(105, 20, 29, 34)),
-            0.16);
-
-        pen.Freeze();
-
-        GeometryGroup geometry = new();
-
-        geometry.Children.Add(
-            new LineGeometry(
-                new Point(cellSize, 0),
-                new Point(cellSize, cellSize)));
-
-        geometry.Children.Add(
-            new LineGeometry(
-                new Point(0, cellSize),
-                new Point(cellSize, cellSize)));
-
-        geometry.Freeze();
-
-        GeometryDrawing drawing = new(null, pen, geometry);
-        drawing.Freeze();
-
-        DrawingBrush brush = new(drawing)
-        {
-            TileMode = TileMode.Tile,
-            Stretch = Stretch.None,
-            Viewbox = new Rect(0, 0, cellSize, cellSize),
-            ViewboxUnits = BrushMappingMode.Absolute,
-            Viewport = new Rect(0, 0, cellSize, cellSize),
-            ViewportUnits = BrushMappingMode.Absolute
-        };
-
-        brush.Freeze();
-
-        constructionGrid = new Rectangle
-        {
-            Width = content.Width,
-            Height = content.Height,
-            Fill = brush,
-            IsHitTestVisible = false
-        };
-
-        Panel.SetZIndex(constructionGrid, 10);
-
-        content.Children.Add(constructionGrid);
-    }
-
     // LOD сеток
     private void UpdateLod()
     {
         double zoom = scale.ScaleX;
 
-        if (tileGrid != null)
-        {
-            tileGrid.Visibility =
-                ShowGrid && zoom >= TileGridZoom
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
-        }
-
-        if (constructionGrid != null)
-        {
-            constructionGrid.Visibility = Visibility.Collapsed;
-        }
-        roadLayer?.ShowGrid(ShowGrid && zoom >= 1);
+        roadLayer?.ShowGrid(ShowGrid && zoom >= 3 && (isToolActive || mapAction != null));
+        natureLayer?.SetDetail(zoom >= 2.4);
+        UpdateNatureView();
     }
 
     private void CenterMap()
@@ -648,11 +402,12 @@ public class WorldMapRenderer : IDisposable
 
         translate.X =
             (viewport.ActualWidth -
-             content.Width * scale.ScaleX) / 2;
+             IsometricProjection.Extent(content.Width, content.Height).Width * scale.ScaleX) / 2;
 
         translate.Y =
             (viewport.ActualHeight -
-             content.Height * scale.ScaleY) / 2;
+             IsometricProjection.Extent(content.Width, content.Height).Height * scale.ScaleY) / 2;
+        UpdateNatureView();
     }
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
@@ -673,7 +428,7 @@ public class WorldMapRenderer : IDisposable
 
         if (mapAction != null && e.ChangedButton == MouseButton.Left)
         {
-            if (ScreenToCell(e.GetPosition(viewport)) is { } cell) mapAction(ToRoadCell(cell));
+            if (ScreenToCell(e.GetPosition(viewport)) is { } cell) mapAction(cityLayer?.PickBuilding(ViewToGround(e.GetPosition(viewport))) ?? ToRoadCell(cell));
             else Feedback(NotificationLevel.Error, "Действие на карте", "Клик находится за пределами карты. Выберите клетку внутри мира.");
             e.Handled = true;
             return;
@@ -741,13 +496,16 @@ public class WorldMapRenderer : IDisposable
         }
         if (!hasDragged && mapAction == null && !isToolActive && currentWorld != null && ScreenToCell(e.GetPosition(viewport)) is { } raw)
         {
-            double x = (e.GetPosition(viewport).X - translate.X) / scale.ScaleX / (ConstructionGrid.CellSize * CellPixelSize);
-            double y = (e.GetPosition(viewport).Y - translate.Y) / scale.ScaleY / (ConstructionGrid.CellSize * CellPixelSize);
+            var ground = ViewToGround(e.GetPosition(viewport));
+            if (cityLayer?.PickResident(ground) is { } picked) { ResidentSelected?.Invoke(picked); return; }
+            double x = ground.X / (ConstructionGrid.CellSize * CellPixelSize);
+            double y = ground.Y / (ConstructionGrid.CellSize * CellPixelSize);
             double radius = 8 / (scale.ScaleX * ConstructionGrid.CellSize * CellPixelSize);
             var resident = currentWorld.City.Residents.Where(r => r.IsAlive)
                 .OrderBy(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2))
                 .FirstOrDefault(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2) <= radius * radius);
-            var building = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == ToRoadCell(raw));
+            var pickedCell = cityLayer?.PickBuilding(ground) ?? ToRoadCell(raw);
+            var building = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == pickedCell);
             resident ??= currentWorld.City.Residents.FirstOrDefault(r => r.IsAlive && building != null && r.CurrentBuildingId == building.Id);
             if (resident != null) ResidentSelected?.Invoke(resident.Id);
             else Feedback(NotificationLevel.Information, "Ничего не выбрано", building != null
@@ -760,8 +518,9 @@ public class WorldMapRenderer : IDisposable
 
     private void ClampTranslation()
     {
-        double mapWidth = content.Width * scale.ScaleX;
-        double mapHeight = content.Height * scale.ScaleY;
+        var extent = IsometricProjection.Extent(content.Width, content.Height);
+        double mapWidth = extent.Width * scale.ScaleX;
+        double mapHeight = extent.Height * scale.ScaleY;
 
         double viewWidth = viewport.ActualWidth;
         double viewHeight = viewport.ActualHeight;
@@ -777,10 +536,23 @@ public class WorldMapRenderer : IDisposable
 
         translate.X = Math.Clamp(translate.X, minX, maxX);
         translate.Y = Math.Clamp(translate.Y, minY, maxY);
+        UpdateNatureView();
+    }
+
+    private void UpdateNatureView()
+    {
+        if (natureLayer == null || viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return;
+        var corners = new[] { ViewToGround(new(0, 0)), ViewToGround(new(viewport.ActualWidth, 0)),
+            ViewToGround(new(0, viewport.ActualHeight)), ViewToGround(new(viewport.ActualWidth, viewport.ActualHeight)) };
+        var bounds = new Rect(new Point(corners.Min(p => p.X) - 5, corners.Min(p => p.Y) - 5),
+            new Point(corners.Max(p => p.X) + 5, corners.Max(p => p.Y) + 5));
+        natureLayer.SetView(bounds);
     }
 
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
+        var hoverCell = isToolActive || mapAction != null ? PickConstructionCell(e.GetPosition(viewport)) : null;
+        roadLayer?.SetHover(hoverCell, ConstructionGrid.CellSize * CellPixelSize, hoverCell != null && roadEdit?.LastResult.Failure?.Cell == hoverCell);
         if (isDragging && IsCtrlPressed())
         {
             Point ctrlPosition = e.GetPosition(viewport);
@@ -846,8 +618,9 @@ public class WorldMapRenderer : IDisposable
     {
         if (currentWorld == null) return null;
 
-        double contentX = (screenPoint.X - translate.X) / scale.ScaleX;
-        double contentY = (screenPoint.Y - translate.Y) / scale.ScaleY;
+        var ground = ViewToGround(screenPoint);
+        double contentX = ground.X;
+        double contentY = ground.Y;
 
         int cellX = (int)Math.Floor(contentX / CellPixelSize);
         int cellY = (int)Math.Floor(contentY / CellPixelSize);
@@ -859,6 +632,9 @@ public class WorldMapRenderer : IDisposable
 
         return (cellX, cellY);
     }
+    public Point GroundToView(Point ground) => content.RenderTransform.Transform(ground);
+    public Point ViewToGround(Point screen) => content.RenderTransform.Inverse?.Transform(screen) ?? screen;
+    public RoadCell? PickConstructionCell(Point screen) => ScreenToCell(screen) is { } cell ? ToRoadCell(cell) : null;
     private static RoadCell ToRoadCell((int X, int Y) cell) =>
         new(cell.X / ConstructionGrid.CellSize, cell.Y / ConstructionGrid.CellSize);
 
@@ -881,7 +657,7 @@ public class WorldMapRenderer : IDisposable
     }
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        double factor = e.Delta > 0 ? 1.12 : 1.0 / 1.12;
+        double factor = Math.Pow(1.12, Math.Clamp(e.Delta / 120.0, -10, 10));
 
         double newZoom = Math.Clamp(
             scale.ScaleX * factor,
@@ -932,6 +708,7 @@ public class WorldMapRenderer : IDisposable
         }
         roadDrawing.Freeze(); gridDrawing.Freeze();
         roadLayer.SetDrawings(roadDrawing, gridDrawing);
+        natureLayer?.RefreshObstacles();
         UpdateLod();
     }
     private BitmapSource CreateRoadBitmap(Road road, IReadOnlyDictionary<RoadCell, Road> roads)
@@ -940,9 +717,9 @@ public class WorldMapRenderer : IDisposable
 
         Color baseColor = road.Type switch
         {
-            RoadType.Dirt => Color.FromRgb(142, 103, 65),
-            RoadType.Highway => Color.FromRgb(38, 43, 50),
-            _ => Color.FromRgb(65, 68, 73)
+            RoadType.Dirt => Color.FromRgb(157, 133, 97),
+            RoadType.Highway => Color.FromRgb(66, 79, 82),
+            _ => Color.FromRgb(89, 100, 97)
         };
         Color edgeColor = road.Type switch
         {
@@ -973,7 +750,7 @@ public class WorldMapRenderer : IDisposable
                             (hasVertical && x is 10 or 11 or 28 or 29) &&
                             ((up && y < 20) || (down && y >= 20) || road.Axis == RoadAxis.Vertical);
             Color c = horizontal || vertical ? baseColor : sidewalk ? Color.FromRgb(205, 178, 118) : Colors.Transparent;
-            if ((x + y) % 11 == 0 && c.A != 0) c = edgeColor;
+            if ((x * 13 + y * 7) % 31 == 0 && c.A != 0) c = Blend(c, edgeColor, .16);
             if (mixedNeighbour && c.A != 0 && (x == 19 || y == 19)) c = Color.FromRgb(216, 146, 53);
             if (c.A != 0 && road.Direction == RoadDirection.OneWay &&
                 ((hasHorizontal && y == 19) || (hasVertical && x == 19)))
