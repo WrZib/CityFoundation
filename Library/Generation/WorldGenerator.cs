@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using Library.Models;
 
@@ -36,7 +36,9 @@ public class WorldGenerator
 
         ChunkCell[,] cells = new ChunkCell[worldWidth, worldHeight];
 
-        Parallel.For(0, worldWidth, x =>
+        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = 4 };
+
+        Parallel.For(0, worldWidth, parallelOptions, x =>
         {
             for (int y = 0; y < worldHeight; y++)
             {
@@ -48,7 +50,7 @@ public class WorldGenerator
             }
         });
 
-        Parallel.For(0, worldWidth, x =>
+        Parallel.For(0, worldWidth, parallelOptions, x =>
         {
             int leftX = Math.Max(0, x - 1);
             int rightX = Math.Min(worldWidth - 1, x + 1);
@@ -87,7 +89,7 @@ public class WorldGenerator
         int chunksHigh = height * WorldTile.ChunkCount;
         int totalChunks = chunksWide * chunksHigh;
 
-        Parallel.For(0, totalChunks, index =>
+        Parallel.For(0, totalChunks, parallelOptions, index =>
         {
             int globalChunkX = index / chunksHigh;
             int globalChunkY = index % chunksHigh;

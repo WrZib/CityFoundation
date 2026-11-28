@@ -1,4 +1,4 @@
-﻿
+
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -197,50 +197,60 @@ public class WorldMapRenderer
             RedrawRoads();
         }, System.Windows.Threading.DispatcherPriority.Render, cancellationToken);
 
-        var tileTasks = new List<Task>();
-        for (int x = 0; x < world.Width; x++)
+        var deposits = new Dictionary<int, ResourceDeposit>();
+        foreach (ResourceDeposit deposit in world.ResourceDeposits)
         {
-            for (int y = 0; y < world.Height; y++)
-            {
-                int tileX = x;
-                int tileY = y;
-                tileTasks.Add(Task.Run(async () =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    WriteableBitmap bitmap = CreateTileBitmap(world.Tiles[tileX, tileY]);
-
-                    await viewport.Dispatcher.InvokeAsync(() =>
-                    {
-                        if (cancellationToken.IsCancellationRequested ||
-                            version != renderVersion ||
-                            !ReferenceEquals(currentWorld, world))
-                            return;
-
-                        Image image = new()
-                        {
-                            Source = bitmap,
-                            Width = tileSize,
-                            Height = tileSize,
-                            Stretch = Stretch.Fill,
-                            IsHitTestVisible = false,
-                            SnapsToDevicePixels = true
-                        };
-
-                        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.Fant);
-                        Canvas.SetLeft(image, tileX * tileSize);
-                        Canvas.SetTop(image, tileY * tileSize);
-                        Panel.SetZIndex(image, 0);
-                        content.Children.Add(image);
-                    }, System.Windows.Threading.DispatcherPriority.Render, cancellationToken);
-                }, cancellationToken));
-            }
+            if (deposit.Type != ResourceType.Water)
+                deposits.TryAdd(deposit.Id, deposit);
         }
 
-        await Task.WhenAll(tileTasks);
+        ResourceLayer resourceLayers = visibleResourceLayers;
+        var tiles = Enumerable.Range(0, world.Width * world.Height)
+            .Select(index => world.Tiles[index / world.Height, index % world.Height])
+            .OrderBy(tile => Math.Abs(tile.X - (world.Width - 1) / 2.0) +
+                             Math.Abs(tile.Y - (world.Height - 1) / 2.0));
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = 2,
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(tiles, options, async (tile, token) =>
+        {
+            WriteableBitmap bitmap = CreateTileBitmap(tile, deposits, resourceLayers, token);
+
+            await viewport.Dispatcher.InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested ||
+                    version != renderVersion ||
+                    !ReferenceEquals(currentWorld, world))
+                    return;
+
+                Image image = new()
+                {
+                    Source = bitmap,
+                    Width = tileSize,
+                    Height = tileSize,
+                    Stretch = Stretch.Fill,
+                    IsHitTestVisible = false,
+                    SnapsToDevicePixels = true
+                };
+
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.Fant);
+                Canvas.SetLeft(image, tile.X * tileSize);
+                Canvas.SetTop(image, tile.Y * tileSize);
+                Panel.SetZIndex(image, 0);
+                content.Children.Add(image);
+            }, System.Windows.Threading.DispatcherPriority.Background, token);
+        });
     }
 
     // Создание текстуры тайла
-    private WriteableBitmap CreateTileBitmap(WorldTile tile)
+    private WriteableBitmap CreateTileBitmap(
+        WorldTile tile,
+        IReadOnlyDictionary<int, ResourceDeposit> deposits,
+        ResourceLayer resourceLayers,
+        CancellationToken cancellationToken)
     {
         int size = WorldTile.ChunkCount * WorldChunk.Size;
 
@@ -249,6 +259,7 @@ public class WorldMapRenderer
 
         for (int y = 0; y < size; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int chunkY = y / WorldChunk.Size;
             int cellY = y % WorldChunk.Size;
 
@@ -262,7 +273,8 @@ public class WorldMapRenderer
                         .Cells[cellX, cellY];
 
                 Color color = GetTerrainColor(cell);
-                color = ApplyResourceDots(color, cell, x + tile.X * size, y + tile.Y * size);
+                if (cell.ResourceDepositId != 0 && deposits.TryGetValue(cell.ResourceDepositId, out var deposit))
+                    color = ApplyResourceDots(color, deposit, resourceLayers, x + tile.X * size, y + tile.Y * size);
 
                 color = ApplySlopeShading(
                     color,
@@ -318,27 +330,22 @@ public class WorldMapRenderer
         if (currentWorld != null) SetWorld(currentWorld);
     }
 
-    private Color ApplyResourceDots(Color baseColor, ChunkCell cell, int x, int y)
+    private Color ApplyResourceDots(Color baseColor, ResourceDeposit deposit, ResourceLayer resourceLayers, int x, int y)
     {
-        if (cell.ResourceDepositId == 0 || currentWorld == null)
-            return baseColor;
-        ResourceDeposit deposit = currentWorld.ResourceDeposits.FirstOrDefault(d => d.Id == cell.ResourceDepositId);
-        if (deposit.Type == ResourceType.Water)
-            return baseColor;
         ResourceLayer layer = deposit.Type switch
         {
             ResourceType.Water => ResourceLayer.Water, ResourceType.Stone => ResourceLayer.Stone,
             ResourceType.Iron => ResourceLayer.Iron, ResourceType.Copper => ResourceLayer.Copper,
             ResourceType.Oil => ResourceLayer.Oil, ResourceType.Gas => ResourceLayer.Gas, _ => ResourceLayer.None
         };
-        if ((visibleResourceLayers & layer) == 0)
+        if ((resourceLayers & layer) == 0)
             return baseColor;
         double dx = x - deposit.CenterX;
         double dy = y - deposit.CenterY;
         double distance = Math.Sqrt(dx * dx + dy * dy);
         double radius = Math.Max(1, deposit.RadiusCells);
         double centerWeight = Math.Clamp(1 - distance / radius, 0, 1);
-        int hash = Math.Abs((x * 73856093) ^ (y * 19349663) ^ deposit.ShapeSeed);
+        int hash = (x * 73856093) ^ (y * 19349663) ^ deposit.ShapeSeed;
         double markerChance = 0.003 + centerWeight * 0.06;
         double randomValue = Math.Abs(hash % 1000) / 1000.0;
         if (randomValue > markerChance)
