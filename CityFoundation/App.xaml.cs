@@ -8,7 +8,8 @@ public partial class App : Application
 {
     public App()
     {
-        // Use software rendering before the first WPF window is created.
-        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        // Let WPF use the GPU. The explicit fallback is available for incompatible graphics drivers.
+        if (Environment.GetEnvironmentVariable("CITYFOUNDATION_SOFTWARE_RENDERING") == "1")
+            RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
     }
 }

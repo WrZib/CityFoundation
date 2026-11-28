@@ -9,10 +9,13 @@ using System.Windows.Shapes;
 using System.Threading;
 using System.Threading.Tasks;
 using Library.Models;
+using Library.Construction;
+using Library.Population;
+using CityFoundation.ViewModels;
 
 namespace CityFoundation.Rendering;
 
-public class WorldMapRenderer
+public class WorldMapRenderer : IDisposable
 {
     private const double CellPixelSize = 0.5;
 
@@ -21,9 +24,6 @@ public class WorldMapRenderer
     private const double InitialZoom = 1;
 
     private const double TileGridZoom = 0.7;
-    private const double ConstructionGridZoom = 3;
-
-    private const double MaxMoveOffset = 0.35;
 
     private readonly Canvas viewport;
     private readonly Canvas content;
@@ -32,31 +32,45 @@ public class WorldMapRenderer
     private readonly TranslateTransform translate = new();
 
     private Rectangle? constructionGrid;
-    private Canvas? buildingGrid;
+    private RoadMapLayer? roadLayer;
     private Panel? tileGrid;
+    private CityMapLayer? cityLayer;
+    private Action<RoadCell>? mapAction;
+    private Point dragStart;
+    private bool hasDragged;
+    public event Action<Guid>? ResidentSelected;
+    public event Action<NotificationLevel, string, string>? FeedbackRequested;
+    private bool endpointOutside;
+    private bool ctrlPanning;
+    private string MapActionTitle => isErasing ? "Снос дороги" : "Строительство дороги";
+    private void Feedback(NotificationLevel level, string title, string reason) => FeedbackRequested?.Invoke(level, title, reason);
+    public Thickness ViewportInsets { get; set; }
 
     private World? currentWorld;
     private CancellationTokenSource? renderCancellation;
     private int renderVersion;
     private ResourceLayer visibleResourceLayers = ResourceLayer.All;
+    public bool ShowGrid { get; set; } = true;
+    public void RefreshGridVisibility() => UpdateLod();
 
     private bool isDragging;
     private Point lastMousePosition;
 
-    private Rectangle? centerHighlight;
+    private RoadConstructionService? construction;
+    private RoadEditSession? roadEdit;
+    private RoadCell? strokeStart;
+    private RoadCell? lastPreviewCell;
     // Режим строительства дорог ЛКМ
     private bool isPainting;
-    // Запомненные координаты сессии рисования
-    private Point PaintStartCell;
-    private Point PaintEndCell;
     private bool isErasing;
     private RoadType selectedRoadType = RoadType.Dirt;
     private RoadDirection selectedRoadDirection = RoadDirection.TwoWay;
 
     //коллекция чтобы не пытаться закрасить уже закрашенный пиксель повторно
-    private readonly Dictionary<RoadCell, Image> roadVisuals = new();
-    private readonly HashSet<RoadCell> strokeCreatedCells = new();
-    private readonly HashSet<RoadCell> strokeExistingCells = new();
+    private readonly Dictionary<RoadSpriteKey, BitmapSource> roadSprites = new();
+    private readonly record struct RoadSpriteKey(RoadType Type, RoadDirection Direction, RoadAxis Axis, int Connections, int Dx, int Dy, bool Mixed);
+
+
     private bool isToolActive;
 
     public bool IsToolActive
@@ -94,17 +108,47 @@ public class WorldMapRenderer
     //отключает активные элементы
     public void ClearPaintBrush()
     {
+        mapAction = null;
         isToolActive = false;
         isErasing = false;
+        bool cancelPreview = roadEdit != null;
+        roadEdit?.Cancel();
+        roadEdit = null;
         StopPainting();
+        if (cancelPreview) { RedrawRoads(); Feedback(NotificationLevel.Information, "Действие отменено", "Предпросмотр дороги отменён. Изменения этого движения мыши не сохранены."); }
+        Mouse.OverrideCursor = null;
+    }
+
+    public void SetMapTool(Action<RoadCell> action)
+    { ClearPaintBrush(); mapAction = action; Mouse.OverrideCursor = Cursors.Cross; }
+
+    public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route) => cityLayer?.Refresh(selected, route);
+
+    public void FocusPosition(MapPosition position, double zoom = 12)
+    {
+        scale.ScaleX = scale.ScaleY = Math.Clamp(zoom, MinZoom, MaxZoom);
+        translate.X = (ViewportInsets.Left + viewport.ActualWidth - ViewportInsets.Right) / 2 - position.X * ConstructionGrid.CellSize * CellPixelSize * scale.ScaleX;
+        translate.Y = (ViewportInsets.Top + viewport.ActualHeight - ViewportInsets.Bottom) / 2 - position.Y * ConstructionGrid.CellSize * CellPixelSize * scale.ScaleY;
+        ClampTranslation(); UpdateLod();
+    }
+
+    public void FocusCity()
+    {
+        if (currentWorld?.City.Buildings.Count is null or 0) return;
+        var buildings = currentWorld.City.Buildings;
+        double minX = buildings.Min(b => b.Cell.X), maxX = buildings.Max(b => b.Cell.X);
+        double minY = buildings.Min(b => b.Cell.Y), maxY = buildings.Max(b => b.Cell.Y);
+        double pixels = ConstructionGrid.CellSize * CellPixelSize;
+        double zoom = Math.Min(Math.Max(100, viewport.ActualWidth - ViewportInsets.Left - ViewportInsets.Right) * .9 / ((maxX - minX + 8) * pixels),
+            Math.Max(100, viewport.ActualHeight - ViewportInsets.Top - ViewportInsets.Bottom) * .9 / ((maxY - minY + 8) * pixels));
+        FocusPosition(new((minX + maxX + 1) / 2, (minY + maxY + 1) / 2), zoom);
     }
 
    
     public void ClearPainted()
     {
-        foreach (var visual in roadVisuals.Values)
-            content.Children.Remove(visual);
-        roadVisuals.Clear();
+        if (roadLayer != null) content.Children.Remove(roadLayer);
+        roadLayer = null;
     }
 
     public WorldMapRenderer(Canvas viewport, Canvas content)
@@ -122,7 +166,7 @@ public class WorldMapRenderer
 
         RenderOptions.SetBitmapScalingMode(
             content,
-            BitmapScalingMode.Fant);
+            BitmapScalingMode.LowQuality);
 
 
         viewport.MouseLeftButtonDown += OnMouseDown;
@@ -133,17 +177,33 @@ public class WorldMapRenderer
 
         viewport.MouseMove += OnMouseMove;
         viewport.MouseWheel += OnMouseWheel;
+        viewport.SizeChanged += OnViewportSizeChanged;
+        viewport.LostMouseCapture += OnLostMouseCapture;
+    }
 
-        viewport.SizeChanged += (_, _) =>
-        {
-            if (currentWorld != null)
-                CenterMap();
-        };
+    private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e) { if (currentWorld != null) CenterMap(); }
+    private void OnLostMouseCapture(object sender, MouseEventArgs e) { StopPainting(); isDragging = false; Mouse.OverrideCursor = null; }
+
+    public void Dispose()
+    {
+        ClearPaintBrush();
+        renderCancellation?.Cancel();
+        renderCancellation?.Dispose();
+        viewport.MouseLeftButtonDown -= OnMouseDown;
+        viewport.MouseLeftButtonUp -= OnMouseUp;
+        viewport.MouseRightButtonDown -= OnMouseDown;
+        viewport.MouseRightButtonUp -= OnMouseUp;
+        viewport.MouseMove -= OnMouseMove;
+        viewport.MouseWheel -= OnMouseWheel;
+        viewport.SizeChanged -= OnViewportSizeChanged;
+        viewport.LostMouseCapture -= OnLostMouseCapture;
     }
 
     public async Task SetWorldAsync(World world)
     {
+        ClearPaintBrush();
         currentWorld = world;
+        construction = new RoadConstructionService(world);
         world.RebuildRoadNetwork();
 
         renderCancellation?.Cancel();
@@ -157,12 +217,12 @@ public class WorldMapRenderer
 
         await DrawAsync(world, version, cancellationToken);
 
-        viewport.Dispatcher.BeginInvoke(
+        await viewport.Dispatcher.InvokeAsync(
             new Action(CenterMap),
             System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    public void SetWorld(World world) => _ = SetWorldAsync(world);
+
 
     private async Task DrawAsync(World world, int version, CancellationToken cancellationToken)
     {
@@ -178,7 +238,7 @@ public class WorldMapRenderer
 
             ClearPainted();
             isPainting = false;
-            centerHighlight = null;
+
 
             constructionGrid = null;
             tileGrid = null;
@@ -191,10 +251,14 @@ public class WorldMapRenderer
             DrawTileGrid(tileSize);
             // Строительная сетка мира скрыта. Отдельная сетка появится только рядом с дорогами.
             constructionGrid = null;
-            buildingGrid = null;
+            roadLayer = null;
 
             UpdateLod();
             RedrawRoads();
+            cityLayer = new CityMapLayer(world, ConstructionGrid.CellSize * CellPixelSize)
+            { Width = content.Width, Height = content.Height, IsHitTestVisible = false };
+            Panel.SetZIndex(cityLayer, 45);
+            content.Children.Add(cityLayer);
         }, System.Windows.Threading.DispatcherPriority.Render, cancellationToken);
 
         var deposits = new Dictionary<int, ResourceDeposit>();
@@ -236,7 +300,7 @@ public class WorldMapRenderer
                     SnapsToDevicePixels = true
                 };
 
-                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.Fant);
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
                 Canvas.SetLeft(image, tile.X * tileSize);
                 Canvas.SetTop(image, tile.Y * tileSize);
                 Panel.SetZIndex(image, 0);
@@ -324,10 +388,10 @@ public class WorldMapRenderer
         };
     }
 
-    public void SetResourceLayerVisibility(ResourceLayer layer, bool visible)
+    public async Task SetResourceLayerVisibility(ResourceLayer layer, bool visible)
     {
         visibleResourceLayers = visible ? visibleResourceLayers | layer : visibleResourceLayers & ~layer;
-        if (currentWorld != null) SetWorld(currentWorld);
+        if (currentWorld != null) await SetWorldAsync(currentWorld);
     }
 
     private Color ApplyResourceDots(Color baseColor, ResourceDeposit deposit, ResourceLayer resourceLayers, int x, int y)
@@ -565,7 +629,7 @@ public class WorldMapRenderer
         if (tileGrid != null)
         {
             tileGrid.Visibility =
-                zoom >= TileGridZoom
+                ShowGrid && zoom >= TileGridZoom
                     ? Visibility.Visible
                     : Visibility.Collapsed;
         }
@@ -574,7 +638,7 @@ public class WorldMapRenderer
         {
             constructionGrid.Visibility = Visibility.Collapsed;
         }
-        if (buildingGrid != null) buildingGrid.Visibility = zoom >= 1 ? Visibility.Visible : Visibility.Collapsed;
+        roadLayer?.ShowGrid(ShowGrid && zoom >= 1);
     }
 
     private void CenterMap()
@@ -596,25 +660,38 @@ public class WorldMapRenderer
         // Ctrl временно превращает ЛКМ в панорамирование карты даже в режиме строительства.
         if (e.ChangedButton == MouseButton.Left && IsCtrlPressed())
         {
+            ctrlPanning = true;
             isDragging = true;
             isPainting = false;
             lastMousePosition = e.GetPosition(viewport);
+            dragStart = lastMousePosition; hasDragged = false;
             viewport.CaptureMouse();
             Mouse.OverrideCursor = Cursors.SizeAll;
             e.Handled = true;
             return;
         }
 
+        if (mapAction != null && e.ChangedButton == MouseButton.Left)
+        {
+            if (ScreenToCell(e.GetPosition(viewport)) is { } cell) mapAction(ToRoadCell(cell));
+            else Feedback(NotificationLevel.Error, "Действие на карте", "Клик находится за пределами карты. Выберите клетку внутри мира.");
+            e.Handled = true;
+            return;
+        }
+
         if (isToolActive && e.ChangedButton == MouseButton.Left)
         {
+            if (construction == null || ScreenToCell(e.GetPosition(viewport)) is null)
+            { Feedback(NotificationLevel.Error, MapActionTitle, "Начало участка находится за пределами карты или мир ещё не готов."); e.Handled = true; return; }
             isPainting = true;
+            endpointOutside = false;
 
-            strokeCreatedCells.Clear();
-            strokeExistingCells.Clear();
-            if (currentWorld != null)
-                foreach (var road in currentWorld.Roads) strokeExistingCells.Add(road.Cell);
 
-            PaintStartCell = e.GetPosition(viewport);
+
+            roadEdit = construction?.BeginEdit();
+            strokeStart = ScreenToCell(e.GetPosition(viewport)) is { } raw ? ToRoadCell(raw) : null;
+            lastPreviewCell = null;
+
 
             viewport.CaptureMouse();
             //меняем курсор на плюсик
@@ -634,6 +711,7 @@ public class WorldMapRenderer
 
         isDragging = true;
         lastMousePosition = e.GetPosition(viewport);
+        dragStart = lastMousePosition; hasDragged = false;
         viewport.CaptureMouse();
         Mouse.OverrideCursor = Cursors.Hand;
     }
@@ -642,7 +720,6 @@ public class WorldMapRenderer
     {
         if (isPainting && e.ChangedButton == MouseButton.Left)
         {
-            PaintEndCell = e.GetPosition(viewport);
             //отмена режима рисования
 
             StopPainting();
@@ -656,6 +733,27 @@ public class WorldMapRenderer
         isDragging = false;
         viewport.ReleaseMouseCapture();
         Mouse.OverrideCursor = null;
+        if (ctrlPanning)
+        {
+            ctrlPanning = false;
+            if (!hasDragged) Feedback(NotificationLevel.Information, "Панорамирование карты", "С зажатым Ctrl левая кнопка перемещает карту. Для строительства отпустите Ctrl и протяните дорогу с зажатой ЛКМ.");
+            return;
+        }
+        if (!hasDragged && mapAction == null && !isToolActive && currentWorld != null && ScreenToCell(e.GetPosition(viewport)) is { } raw)
+        {
+            double x = (e.GetPosition(viewport).X - translate.X) / scale.ScaleX / (ConstructionGrid.CellSize * CellPixelSize);
+            double y = (e.GetPosition(viewport).Y - translate.Y) / scale.ScaleY / (ConstructionGrid.CellSize * CellPixelSize);
+            double radius = 8 / (scale.ScaleX * ConstructionGrid.CellSize * CellPixelSize);
+            var resident = currentWorld.City.Residents.Where(r => r.IsAlive)
+                .OrderBy(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2))
+                .FirstOrDefault(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2) <= radius * radius);
+            var building = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == ToRoadCell(raw));
+            resident ??= currentWorld.City.Residents.FirstOrDefault(r => r.IsAlive && building != null && r.CurrentBuildingId == building.Id);
+            if (resident != null) ResidentSelected?.Invoke(resident.Id);
+            else Feedback(NotificationLevel.Information, "Ничего не выбрано", building != null
+                ? $"В здании «{building.Name}» сейчас нет жителей для выбора. Для заселения выберите «Жильё → Заселить семью»."
+                : "Здесь нет жителя или здания для выбора. Для строительства сначала выберите инструмент в нижнем меню; дорогу рисуйте с зажатой ЛКМ.");
+        }
     }
 
     private const double MinVisiblePart = 0.85;
@@ -687,6 +785,7 @@ public class WorldMapRenderer
         {
             Point ctrlPosition = e.GetPosition(viewport);
             Vector ctrlDifference = ctrlPosition - lastMousePosition;
+            if ((ctrlPosition - dragStart).Length > 3) hasDragged = true;
             translate.X += ctrlDifference.X;
             translate.Y += ctrlDifference.Y;
             ClampTranslation();
@@ -697,7 +796,6 @@ public class WorldMapRenderer
         if (isPainting)
         {
             Point pos = e.GetPosition(viewport);
-            PaintEndCell = pos;
 
             if (isErasing)
                 EraseAlongSelection(pos);
@@ -711,6 +809,7 @@ public class WorldMapRenderer
             return;
 
         Point position = e.GetPosition(viewport);
+        if ((position - dragStart).Length > 3) hasDragged = true;
         Vector difference = position - lastMousePosition;
         translate.X += difference.X;
         translate.Y += difference.Y;
@@ -726,10 +825,20 @@ public class WorldMapRenderer
             return;
 
         isPainting = false;
+        var result = roadEdit?.Commit();
+        roadEdit = null;
         viewport.ReleaseMouseCapture();
         Mouse.OverrideCursor = isToolActive ? Cursors.Cross : null;
-        strokeCreatedCells.Clear();
-        strokeExistingCells.Clear();
+        strokeStart = null;
+        lastPreviewCell = null;
+        if (result?.Failure != null)
+            Feedback(result.IsPartial ? NotificationLevel.Warning : result.Failure.Code == RoadFailure.NoChange ? NotificationLevel.Information : NotificationLevel.Error,
+                result.IsPartial ? MapActionTitle + ": выполнено частично" : MapActionTitle,
+                (result.IsPartial ? $"Изменено клеток: {result.ChangedCells} из {result.RequestedCells}. " : "") + result.Message);
+        if (endpointOutside && result?.Failure == null)
+            Feedback(result?.HasChanges == true ? NotificationLevel.Warning : NotificationLevel.Error, MapActionTitle,
+                "Конец движения вышел за пределы карты. Обработан только последний участок внутри мира.");
+        endpointOutside = false;
     }
 
     //переводит координаты пикселя на экране в индекс клетки мира
@@ -740,8 +849,8 @@ public class WorldMapRenderer
         double contentX = (screenPoint.X - translate.X) / scale.ScaleX;
         double contentY = (screenPoint.Y - translate.Y) / scale.ScaleY;
 
-        int cellX = (int)(contentX / CellPixelSize);
-        int cellY = (int)(contentY / CellPixelSize);
+        int cellX = (int)Math.Floor(contentX / CellPixelSize);
+        int cellY = (int)Math.Floor(contentY / CellPixelSize);
 
         if (cellX < 0 || cellY < 0 ||
             cellX >= currentWorld.TotalCellWidth ||
@@ -750,143 +859,26 @@ public class WorldMapRenderer
 
         return (cellX, cellY);
     }
-    //основная функция которая рисует
-    private void PaintAlongSelection(Point screenPoint)
+    private static RoadCell ToRoadCell((int X, int Y) cell) =>
+        new(cell.X / ConstructionGrid.CellSize, cell.Y / ConstructionGrid.CellSize);
+
+    private void PaintAlongSelection(Point screenPoint) => PreviewRoadEdit(screenPoint);
+    private void EraseAlongSelection(Point screenPoint) => PreviewRoadEdit(screenPoint);
+    private void EraseAt(Point screenPoint) => PreviewRoadEdit(screenPoint);
+
+    private void PreviewRoadEdit(Point screenPoint)
     {
-        if (ScreenToCell(screenPoint) is not { } rawCell)
-            return;
-        var start = ScreenToCell(PaintStartCell) is { } s ? s : rawCell;
-        var a = ToRoadCell(start); var b = ToRoadCell(rawCell);
-        bool horizontal = Math.Abs(b.X - a.X) >= Math.Abs(b.Y - a.Y);
-        int from = horizontal ? Math.Min(a.X, b.X) : Math.Min(a.Y, b.Y);
-        int to = horizontal ? Math.Max(a.X, b.X) : Math.Max(a.Y, b.Y);
-        var targetCells = new HashSet<RoadCell>();
-        for (int i = from; i <= to; i++)
-        {
-            var cell = horizontal ? new RoadCell(i, a.Y) : new RoadCell(a.X, i);
-            if (selectedRoadType == RoadType.Highway) continue;
-            if (!IsRoadBuildable(cell)) continue;
-            if (!CanPlaceRoadCell(cell, horizontal, targetCells)) continue;
-            targetCells.Add(cell);
-        }
-
-        if (currentWorld == null) return;
-        foreach (var oldCell in strokeCreatedCells.Except(targetCells).ToList())
-            currentWorld.Roads.RemoveAll(r => r.Cell == oldCell);
-        strokeCreatedCells.RemoveWhere(oldCell => !targetCells.Contains(oldCell));
-
-        foreach (var cell in targetCells)
-        {
-            RoadCell? sourceCell = null;
-            if (selectedRoadDirection == RoadDirection.OneWay)
-            {
-                int step = horizontal ? Math.Sign(b.X - a.X) : Math.Sign(b.Y - a.Y);
-                if (step == 0) step = 1;
-                sourceCell = horizontal ? new RoadCell(cell.X - step, cell.Y) : new RoadCell(cell.X, cell.Y - step);
-            }
-            UpsertRoad(cell, sourceCell, horizontal ? RoadAxis.Horizontal : RoadAxis.Vertical);
-            if (!strokeExistingCells.Contains(cell)) strokeCreatedCells.Add(cell);
-        }
+        if (roadEdit == null || strokeStart is not { } start) return;
+        endpointOutside = ScreenToCell(screenPoint) is null;
+        if (ScreenToCell(screenPoint) is not { } raw) return;
+        var end = ToRoadCell(raw);
+        if (end == lastPreviewCell) return;
+        try { roadEdit.Preview(start, end, selectedRoadType, selectedRoadDirection, isErasing); }
+        catch (Exception ex)
+        { ClearPaintBrush(); Feedback(NotificationLevel.Error, MapActionTitle, ActionFailureMessage.FromException(ex)); return; }
+        lastPreviewCell = end;
         RedrawRoads();
     }
-
-    private bool IsRoadBuildable(RoadCell roadCell)
-    {
-        if (currentWorld == null) return false;
-        int startX = roadCell.X * ConstructionGrid.CellSize;
-        int startY = roadCell.Y * ConstructionGrid.CellSize;
-        for (int x = 0; x < ConstructionGrid.CellSize; x++)
-            for (int y = 0; y < ConstructionGrid.CellSize; y++)
-                if (currentWorld.GetCell(startX + x, startY + y)?.IsBuildable == true)
-                    return true;
-        return false;
-    }
-
-    private RoadCell ToRoadCell((int X, int Y) cell) => new(cell.X / ConstructionGrid.CellSize, cell.Y / ConstructionGrid.CellSize);
-
-    private bool CanPlaceRoadCell(RoadCell cell, bool horizontal, HashSet<RoadCell> strokeCells)
-    {
-        if (currentWorld == null) return false;
-        var existing = currentWorld.Roads.FirstOrDefault(r => r.Cell == cell);
-        if (existing != null) return true; // Совпадение двух направлений становится перекрестком.
-
-        // Между параллельными улицами оставляем минимум две строительные ячейки.
-        foreach (var road in currentWorld.Roads)
-        {
-            if (strokeCells.Contains(road.Cell)) continue;
-            if (horizontal && road.Axis is RoadAxis.Horizontal or RoadAxis.Cross &&
-                road.Cell.Y != cell.Y && Math.Abs(road.Cell.Y - cell.Y) <= 2 &&
-                Math.Abs(road.Cell.X - cell.X) <= 1) return false;
-            if (!horizontal && road.Axis is RoadAxis.Vertical or RoadAxis.Cross &&
-                road.Cell.X != cell.X && Math.Abs(road.Cell.X - cell.X) <= 2 &&
-                Math.Abs(road.Cell.Y - cell.Y) <= 1) return false;
-        }
-        return true;
-    }
-
-    private void UpsertRoad(RoadCell cell, RoadCell? from, RoadAxis axis)
-    {
-        var road = currentWorld!.Roads.FirstOrDefault(r => r.Cell == cell);
-        if (road == null)
-        {
-            road = new Road(cell, selectedRoadType, selectedRoadDirection, axis) { OneWayFrom = from };
-            currentWorld.Roads.Add(road);
-        }
-        else
-        {
-            road.Type = selectedRoadType;
-            road.Direction = selectedRoadDirection;
-            road.OneWayFrom = from;
-            road.Axis = road.Axis == axis ? axis : RoadAxis.Cross;
-        }
-        currentWorld.RebuildRoadNetwork();
-    }
-
-    private void EraseAlongSelection(Point screenPoint)
-    {
-        if (ScreenToCell(screenPoint) is not { } rawCell || currentWorld == null) return;
-        var cell = ToRoadCell(rawCell);
-        var start = ScreenToCell(PaintStartCell) is { } startRaw ? ToRoadCell(startRaw) : cell;
-        var road = currentWorld.Roads.FirstOrDefault(r => r.Cell == cell);
-        if (road == null) return;
-
-        var cells = new HashSet<RoadCell>();
-        bool horizontal = Math.Abs(cell.X - start.X) >= Math.Abs(cell.Y - start.Y);
-        if (cell != start)
-        {
-            int from = horizontal ? Math.Min(start.X, cell.X) : Math.Min(start.Y, cell.Y);
-            int to = horizontal ? Math.Max(start.X, cell.X) : Math.Max(start.Y, cell.Y);
-            for (int i = from; i <= to; i++)
-                cells.Add(horizontal ? new RoadCell(i, start.Y) : new RoadCell(start.X, i));
-        }
-        else
-        {
-            // Одиночный клик удаляет сегмент до перекрестка или конца улицы.
-            cells.Add(cell);
-            var axis = road.Axis == RoadAxis.Cross ? RoadAxis.Horizontal : road.Axis;
-            foreach (int sign in new[] { -1, 1 })
-            {
-                for (int distance = 1; distance < 10000; distance++)
-                {
-                    var next = axis == RoadAxis.Horizontal
-                        ? new RoadCell(cell.X + distance * sign, cell.Y)
-                        : new RoadCell(cell.X, cell.Y + distance * sign);
-                    var nextRoad = currentWorld.Roads.FirstOrDefault(r => r.Cell == next);
-                    if (nextRoad == null || nextRoad.Axis == RoadAxis.Cross) break;
-                    cells.Add(next);
-                }
-            }
-        }
-        currentWorld.Roads.RemoveAll(r => cells.Contains(r.Cell));
-        currentWorld.RebuildRoadNetwork();
-        RedrawRoads();
-    }
-
-    private void EraseAt(Point screenPoint)
-    {
-        EraseAlongSelection(screenPoint);
-    }
-
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
         double factor = e.Delta > 0 ? 1.12 : 1.0 / 1.12;
@@ -916,63 +908,36 @@ public class WorldMapRenderer
     private void RedrawRoads()
     {
         if (currentWorld == null) return;
-        foreach (var visual in roadVisuals.Values) content.Children.Remove(visual);
-        roadVisuals.Clear();
-        if (buildingGrid != null) content.Children.Remove(buildingGrid);
-
-        buildingGrid = new Canvas { Width = content.Width, Height = content.Height, IsHitTestVisible = false };
-        var roads = currentWorld.Roads.ToDictionary(r => r.Cell);
-        var cells = roads.Keys.ToHashSet();
-        var buildingCells = new HashSet<RoadCell>();
-        foreach (var road in currentWorld.Roads)
+        if (roadLayer == null)
         {
-            var image = new Image
-            {
-                Width = ConstructionGrid.CellSize * CellPixelSize,
-                Height = ConstructionGrid.CellSize * CellPixelSize,
-                Source = CreateRoadBitmap(road, roads),
-                Stretch = Stretch.Fill,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(image, road.Cell.X * ConstructionGrid.CellSize * CellPixelSize);
-            Canvas.SetTop(image, road.Cell.Y * ConstructionGrid.CellSize * CellPixelSize);
-            Panel.SetZIndex(image, 35);
-            content.Children.Add(image);
-            roadVisuals[road.Cell] = image;
-            DrawBuildingCells(road.Cell, cells, buildingCells);
+            roadLayer = new RoadMapLayer { Width = content.Width, Height = content.Height, IsHitTestVisible = false };
+            Panel.SetZIndex(roadLayer, 35); content.Children.Add(roadLayer);
         }
-        Panel.SetZIndex(buildingGrid, 30);
-        content.Children.Add(buildingGrid);
+        var roads = currentWorld.RoadNetwork.Roads;
+        var cells = new HashSet<RoadCell>();
+        double pixels = ConstructionGrid.CellSize * CellPixelSize;
+        var roadDrawing = new DrawingGroup(); var gridDrawing = new DrawingGroup();
+        var pen = new Pen(new SolidColorBrush(Color.FromArgb(130, 235, 213, 120)), .08);
+        pen.Freeze();
+        using (var roadContext = roadDrawing.Open())
+        using (var gridContext = gridDrawing.Open())
+        {
+            foreach (var road in roads.Values)
+            {
+                roadContext.DrawImage(CreateRoadBitmap(road, roads), new Rect(road.Cell.X * pixels, road.Cell.Y * pixels, pixels, pixels));
+                foreach (var cell in RoadNetwork.AdjacentCells(road.Cell))
+                    if (!roads.ContainsKey(cell) && cells.Add(cell) && construction?.IsBuildable(cell) == true)
+                        gridContext.DrawRectangle(null, pen, new Rect(cell.X * pixels, cell.Y * pixels, pixels, pixels));
+            }
+        }
+        roadDrawing.Freeze(); gridDrawing.Freeze();
+        roadLayer.SetDrawings(roadDrawing, gridDrawing);
         UpdateLod();
     }
-
-    private void DrawBuildingCells(RoadCell road, HashSet<RoadCell> roads, HashSet<RoadCell> buildingCells)
-    {
-        foreach (var cell in new[]
-        {
-            new RoadCell(road.X - 1, road.Y), new RoadCell(road.X + 1, road.Y),
-            new RoadCell(road.X, road.Y - 1), new RoadCell(road.X, road.Y + 1)
-        })
-        {
-            if (roads.Contains(cell) || !buildingCells.Add(cell)) continue;
-            var rect = new Rectangle
-            {
-                Width = ConstructionGrid.CellSize * CellPixelSize,
-                Height = ConstructionGrid.CellSize * CellPixelSize,
-                Stroke = new SolidColorBrush(Color.FromArgb(130, 235, 213, 120)),
-                StrokeThickness = 0.18,
-                Fill = Brushes.Transparent
-            };
-            Canvas.SetLeft(rect, cell.X * ConstructionGrid.CellSize * CellPixelSize);
-            Canvas.SetTop(rect, cell.Y * ConstructionGrid.CellSize * CellPixelSize);
-            buildingGrid.Children.Add(rect);
-        }
-    }
-
     private BitmapSource CreateRoadBitmap(Road road, IReadOnlyDictionary<RoadCell, Road> roads)
     {
         const int size = 40;
-        var pixels = new byte[size * size * 4];
+
         Color baseColor = road.Type switch
         {
             RoadType.Dirt => Color.FromRgb(142, 103, 65),
@@ -985,15 +950,19 @@ public class WorldMapRenderer
             RoadType.Highway => Color.FromRgb(232, 190, 70),
             _ => Color.FromRgb(178, 182, 185)
         };
-        var left = roads.ContainsKey(new RoadCell(road.Cell.X - 1, road.Cell.Y));
-        var right = roads.ContainsKey(new RoadCell(road.Cell.X + 1, road.Cell.Y));
-        var up = roads.ContainsKey(new RoadCell(road.Cell.X, road.Cell.Y - 1));
-        var down = roads.ContainsKey(new RoadCell(road.Cell.X, road.Cell.Y + 1));
+        var left = currentWorld!.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X - 1, road.Cell.Y));
+        var right = currentWorld!.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X + 1, road.Cell.Y));
+        var up = currentWorld!.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X, road.Cell.Y - 1));
+        var down = currentWorld!.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X, road.Cell.Y + 1));
         bool hasHorizontal = road.Axis is RoadAxis.Horizontal or RoadAxis.Cross || left || right;
         bool hasVertical = road.Axis is RoadAxis.Vertical or RoadAxis.Cross || up || down;
-        bool mixedNeighbour = roads.Values.Any(other =>
-            Math.Abs(other.Cell.X - road.Cell.X) + Math.Abs(other.Cell.Y - road.Cell.Y) == 1 &&
-            other.Type != road.Type);
+        bool mixedNeighbour = RoadNetwork.AdjacentCells(road.Cell).Any(next => roads.TryGetValue(next, out var other) && other.Type != road.Type);
+        int connections = (left ? 1 : 0) | (right ? 2 : 0) | (up ? 4 : 0) | (down ? 8 : 0);
+        int headingX = road.OneWayFrom is { } previous ? road.Cell.X - previous.X : 0;
+        int headingY = road.OneWayFrom is { } previousY ? road.Cell.Y - previousY.Y : 0;
+        var key = new RoadSpriteKey(road.Type, road.Direction, road.Axis, connections, headingX, headingY, mixedNeighbour);
+        if (roadSprites.TryGetValue(key, out var cached)) return cached;
+        var pixels = new byte[size * size * 4];
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
         {
             bool center = x is >= 13 and <= 26 && y is >= 13 and <= 26;
@@ -1012,9 +981,17 @@ public class WorldMapRenderer
             if (c.A != 0 && road.Direction == RoadDirection.TwoWay &&
                 ((hasHorizontal && y == 19 && x % 9 < 4) || (hasVertical && x == 19 && y % 9 < 4)))
                 c = Color.FromRgb(220, 220, 200); // разделительная разметка двухсторонней дороги
+            if (road.Direction == RoadDirection.OneWay && road.OneWayFrom is { } from)
+            {
+                int dx = road.Cell.X - from.X, dy = road.Cell.Y - from.Y;
+                int along = (x - 20) * dx + (y - 20) * dy;
+                int across = Math.Abs((x - 20) * dy - (y - 20) * dx);
+                if (along is >= -5 and <= 5 && (across <= 1 || along >= 0 && across <= 5 - along))
+                    c = Color.FromRgb(255, 235, 130);
+            }
             int i = (y * size + x) * 4; pixels[i] = c.B; pixels[i + 1] = c.G; pixels[i + 2] = c.R; pixels[i + 3] = c.A;
         }
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
-        bitmap.Freeze(); return bitmap;
+        bitmap.Freeze(); roadSprites[key] = bitmap; return bitmap;
     }
 }

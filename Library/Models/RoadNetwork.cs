@@ -1,35 +1,65 @@
 namespace Library.Models;
 
-/// <summary>Локальная дорожная сеть. Готовит данные для поиска маршрутов людей.</summary>
+public enum TravelMode { Vehicle, Pedestrian, Bus }
+
+/// <summary>The same physical connections are used by routing and rendering.</summary>
 public sealed class RoadNetwork
 {
     private readonly Dictionary<RoadCell, Road> roads = new();
 
     public IReadOnlyDictionary<RoadCell, Road> Roads => roads;
+    public long Revision { get; private set; }
 
     public void Rebuild(IEnumerable<Road> source)
     {
         roads.Clear();
         foreach (var road in source)
-            roads[road.Cell] = road;
+            if (!roads.TryAdd(road.Cell, road))
+                throw new ArgumentException("Две дороги занимают одну клетку.", nameof(source));
+        Revision++;
     }
 
-    public IEnumerable<RoadCell> GetNeighbours(RoadCell cell)
+    public static IEnumerable<RoadCell> AdjacentCells(RoadCell cell)
     {
-        foreach (var next in new[]
-        {
-            new RoadCell(cell.X - 1, cell.Y), new RoadCell(cell.X + 1, cell.Y),
-            new RoadCell(cell.X, cell.Y - 1), new RoadCell(cell.X, cell.Y + 1)
-        })
-        {
-            if (!roads.TryGetValue(next, out var road)) continue;
-            if (road.Direction == RoadDirection.TwoWay || road.OneWayFrom is null || road.OneWayFrom.Value == cell)
-                yield return next;
-        }
+        yield return new(cell.X - 1, cell.Y);
+        yield return new(cell.X + 1, cell.Y);
+        yield return new(cell.X, cell.Y - 1);
+        yield return new(cell.X, cell.Y + 1);
     }
 
-    public IReadOnlyList<RoadCell> FindShortestRoute(RoadCell start, RoadCell end)
+    public bool IsConnected(RoadCell from, RoadCell to)
     {
+        if (!roads.TryGetValue(from, out var a) || !roads.TryGetValue(to, out var b)) return false;
+        int dx = to.X - from.X, dy = to.Y - from.Y;
+        if (Math.Abs(dx) + Math.Abs(dy) != 1) return false;
+        return SupportsAxis(a, dx != 0) && SupportsAxis(b, dx != 0);
+    }
+
+    private static bool SupportsAxis(Road road, bool horizontal) => road.Axis == RoadAxis.Cross ||
+        road.Axis == (horizontal ? RoadAxis.Horizontal : RoadAxis.Vertical);
+
+    public bool CanTravel(RoadCell from, RoadCell to, TravelMode mode = TravelMode.Vehicle)
+    {
+        if (!IsConnected(from, to)) return false;
+        if (mode == TravelMode.Pedestrian) return true;
+        return AllowsDirection(roads[from], from, to) && AllowsDirection(roads[to], from, to);
+    }
+
+    private static bool AllowsDirection(Road road, RoadCell from, RoadCell to)
+    {
+        if (road.Direction == RoadDirection.TwoWay) return true;
+        if (road.OneWayFrom is not { } previous) return false;
+        int dx = road.Cell.X - previous.X, dy = road.Cell.Y - previous.Y;
+        return Math.Abs(dx) + Math.Abs(dy) == 1 && to.X - from.X == dx && to.Y - from.Y == dy;
+    }
+
+    public IEnumerable<RoadCell> GetNeighbours(RoadCell cell, TravelMode mode = TravelMode.Vehicle) =>
+        AdjacentCells(cell).Where(next => CanTravel(cell, next, mode));
+
+    /// <summary>Shortest route by cell count; missing or unreachable endpoints give an empty route.</summary>
+    public IReadOnlyList<RoadCell> FindShortestRoute(RoadCell start, RoadCell end, TravelMode mode = TravelMode.Vehicle)
+    {
+        if (!roads.ContainsKey(start) || !roads.ContainsKey(end)) return Array.Empty<RoadCell>();
         var queue = new Queue<RoadCell>();
         var previous = new Dictionary<RoadCell, RoadCell?> { [start] = null };
         queue.Enqueue(start);
@@ -37,7 +67,7 @@ public sealed class RoadNetwork
         {
             var current = queue.Dequeue();
             if (current == end) break;
-            foreach (var next in GetNeighbours(current))
+            foreach (var next in GetNeighbours(current, mode))
                 if (!previous.ContainsKey(next)) { previous[next] = current; queue.Enqueue(next); }
         }
         if (!previous.ContainsKey(end)) return Array.Empty<RoadCell>();

@@ -7,49 +7,66 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using Library.Generation;
 using Library.Models;
 using CityFoundation.Rendering;
+using CityFoundation.ViewModels;
+using CityFoundation.Services;
+using Microsoft.Win32;
+using System.Windows.Threading;
+using Library.Population;
+using System.Windows.Media;
 
 namespace CityFoundation;
 
 public partial class MainWindow : Window
 {
-    private readonly WorldGenerator generator = new();
-
+    private readonly MainViewModel viewModel = new();
+    private readonly Stopwatch elapsed = new();
+    private TimeSpan lastRenderingTime = TimeSpan.MinValue;
+    private double frameMeasurementSeconds;
+    private int measuredFrames;
     private WorldMapRenderer? renderer;
-    private World? currentWorld;
-
+    private readonly World? initialWorld;
     private bool isInitializing;
-    private readonly string worldDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Saves");
-    private string automaticSavePath => Path.Combine(worldDirectory, "automatic.sav");
-    private readonly SaveService saveService = new SaveService();
-
     private string? _activeCategory;
     private string? _activeTool;
 
-    private bool _isPaused;
-    private int _speed = 1;
+
+
     private bool _exitConfirmed;
 
-    private static readonly Color ColorAccent = (Color)ColorConverter.ConvertFromString("#3B82F6");
-    private static readonly Color ColorElevated = (Color)ColorConverter.ConvertFromString("#1A1F26");
-    private static readonly Color ColorWarning = (Color)ColorConverter.ConvertFromString("#F59E0B");
-    private static readonly Color ColorText = (Color)ColorConverter.ConvertFromString("#E6EAF0");
-    private static readonly Color ColorDark = (Color)ColorConverter.ConvertFromString("#0A0E14");
+    public MainWindow() : this(null) { }
 
-    public MainWindow()
+    public MainWindow(World? world)
     {
         InitializeComponent();
+        initialWorld = world;
+        DataContext = viewModel;
+        viewModel.CityChanged += () =>
+        { if (viewModel.IsReady) renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); };
+        viewModel.FocusCityRequested += () => renderer?.FocusCity();
+        viewModel.FocusResidentRequested += position => renderer?.FocusPosition(position);
+        Closed += (_, _) => { CompositionTarget.Rendering -= OnRendering; elapsed.Stop(); renderer?.Dispose(); };
     }
-
-    public MainWindow(World world)
+    private void OnRendering(object? sender, EventArgs e)
     {
-        InitializeComponent();
-        currentWorld = world;
+        if (e is RenderingEventArgs args)
+        {
+            if (args.RenderingTime == lastRenderingTime) return;
+            lastRenderingTime = args.RenderingTime;
+        }
+        // Resuming after a resize or a stalled UI must not teleport the entire city in one catch-up frame.
+        var delta = elapsed.Elapsed;
+        elapsed.Restart();
+        frameMeasurementSeconds += delta.TotalSeconds;
+        measuredFrames++;
+        if (frameMeasurementSeconds >= 1)
+        {
+            viewModel.UpdateFrameRate(measuredFrames / frameMeasurementSeconds);
+            frameMeasurementSeconds = 0; measuredFrames = 0;
+        }
+        viewModel.Advance(delta > TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : delta);
     }
-
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -68,199 +85,153 @@ public partial class MainWindow : Window
     {
         renderer?.ClearPaintBrush();
         _activeTool = null;
+        _activeCategory = null;
         SubMenuBorder.Visibility = Visibility.Collapsed;
         Keyboard.ClearFocus();
     }
 
-    // Загрузка и генерация
-    private void OnWindowLoaded(object sender, RoutedEventArgs e) => LoadOrCreateWorldAsync();
-
-    private async void LoadOrCreateWorldAsync()
+    private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
         if (isInitializing) return;
         isInitializing = true;
-
-        ShowLoading(true, "Инициализация...");
-
-        // Даем интерфейсу отрисовать оверлей и запустить анимацию
-        await Task.Delay(100);
-
-        try
+        renderer = new WorldMapRenderer(MapViewport, MapContent) { ViewportInsets = new Thickness(350, 80, 210, 135) };
+        renderer.ResidentSelected += viewModel.SelectResident;
+        renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
+        await RunOperationAsync("Подготовка мира...", async () =>
         {
-            // ГЕНЕРАЦИЯ (в фоновом потоке) - интерфейс плавно анимируется
-            if (currentWorld == null)
+            if (initialWorld != null) viewModel.Attach(initialWorld);
+            else
             {
-                if (File.Exists(automaticSavePath))
-                {
-                    SetStatus("Загрузка сохранённого мира...");
-                    currentWorld = await Task.Run(() => saveService.Load(automaticSavePath));
-                }
-                else
-                {
-                    SetStatus("Генерация рельефа...");
-                    int seed = Random.Shared.Next(1, int.MaxValue);
-
-                    // Вызов генератора в Task.Run
-                    currentWorld = await Task.Run(() => generator.Generate(seed, 5, 5));
-
-                    SetStatus("Сохранение мира...");
-                    Directory.CreateDirectory(worldDirectory);
-                    await Task.Run(() => saveService.Save(currentWorld!, automaticSavePath));
-                }
+                await viewModel.CreateAsync();
             }
+            await RenderWorldAsync();
+            if (initialWorld == null) await viewModel.SaveAsync(SavePaths.Automatic);
+        });
+        elapsed.Restart();
+        CompositionTarget.Rendering += OnRendering;
+    }
 
-            // ОТРИСОВКА КАРТЫ (в главном потоке)
-            SetStatus("Отрисовка карты...");
+    private async Task RenderWorldAsync()
+    {
+        viewModel.Status = "Отрисовка карты...";
+        await renderer!.SetWorldAsync(viewModel.World!);
+        if (viewModel.World!.City.Buildings.Count > 0) renderer.FocusCity();
+    }
 
-            // Даем анимации сделать несколько кадров перед тяжелой отрисовкой
-            await Task.Delay(150);
-
-            renderer = new WorldMapRenderer(MapViewport, MapContent);
-
-            // Этот метод блокирует UI-поток (так устроен WorldMapRenderer),
-            // но анимация уже запущена и будет отрисована.
-            renderer.SetWorld(currentWorld!);
-
-            SetStatus("Мир готов");
-            await Task.Delay(300); // Даем пользователю увидеть надпись
-        }
+    private async Task RunOperationAsync(string status, Func<Task> action)
+    {
+        if (viewModel.IsBusy) { viewModel.EnsureReady(status); return; }
+        ExitBuildMode();
+        viewModel.IsBusy = true;
+        viewModel.Status = status;
+        try { await action(); }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"Не удалось загрузить мир:\n{ex.Message}",
-                "CitySim", MessageBoxButton.OK, MessageBoxImage.Warning);
+            viewModel.ReportException(status.TrimEnd('.'), ex);
         }
         finally
         {
-            ShowLoading(false);
-            isInitializing = false;
+            viewModel.IsBusy = false;
+            if (viewModel.Status == "Отрисовка карты...") viewModel.Status = "Город готов. Можно построить район самостоятельно или создать демонстрационный.";
+            elapsed.Restart();
         }
     }
 
-    // Потокобезопасно обновляет текст статуса (перенаправляет вызов в главный UI-поток)
-    private void SetStatus(string message)
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.Invoke(() => SetStatus(message));
-            return;
-        }
-        LoadingText.Text = message;
-    }
-
-    // Включает/выключает оверлей загрузки
-    private void ShowLoading(bool show, string initialText = "")
-    {
-        if (show)
-        {
-            if (!string.IsNullOrEmpty(initialText))
-                LoadingText.Text = initialText;
-            LoadingOverlay.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            LoadingOverlay.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    // ================= ОСТАЛЬНОЙ ИНТЕРФЕЙС =================
-
-    // Создание нового мира
     private async void NewWorldMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        var result = MessageBox.Show("Текущий мир будет потерян. Продолжить?", "Новый мир", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (result != MessageBoxResult.Yes) return;
+        if (viewModel.IsBusy) { viewModel.EnsureReady("Новый мир"); return; }
+        if (MessageBox.Show(this, "Создать новый мир? Несохранённые изменения будут потеряны.", "Новый мир",
+            MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await RunOperationAsync("Генерация нового мира...", async () =>
+        {
+            await viewModel.CreateAsync();
+            await RenderWorldAsync();
+            await viewModel.SaveAsync(SavePaths.Automatic);
+        });
+    }
 
-        ShowLoading(true, "Генерация нового мира...");
-        await Task.Delay(100);
-
+    private async void SaveMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!viewModel.EnsureReady("Сохранение мира")) return;
         try
         {
-            SetStatus("Генерация рельефа...");
-            int seed = Random.Shared.Next(1, int.MaxValue);
-            currentWorld = await Task.Run(() => generator.Generate(seed, 5, 5));
-
-            SetStatus("Сохранение мира...");
-            await Task.Run(() => saveService.Save(currentWorld!, automaticSavePath));
-
-            SetStatus("Отрисовка карты...");
-            await Task.Delay(150);
-
-            renderer?.SetWorld(currentWorld!);
-
-            SetStatus("Мир готов");
-            await Task.Delay(300);
+            var path = ChooseSavePath();
+            if (path == null) { viewModel.Notifications.Information("Сохранение отменено", "Файл не выбран. Мир не сохранён."); return; }
+            await RunOperationAsync("Сохранение мира...", async () => { await viewModel.SaveAsync(path); viewModel.Status = "Мир сохранён: " + path; });
         }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Ошибка: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            ShowLoading(false);
-        }
+        catch (Exception ex) { viewModel.ReportException("Сохранение мира", ex); }
     }
 
-    private void SaveMenuItem_Click(object sender, RoutedEventArgs e) => SaveWorldWithDialog();
-    private void LoadMenuItem_Click(object sender, RoutedEventArgs e) { }
-    private void ExitMenuItem_Click(object sender, RoutedEventArgs e) => Close();
-
-    private void AboutMenuItem_Click(object sender, RoutedEventArgs e)
+    private async void LoadMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("CitySim — учебный проект.\nМоделирование городской инфраструктуры.\n\n© 2025", "О программе", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (viewModel.IsBusy) { viewModel.EnsureReady("Загрузка мира"); return; }
+        try
+        {
+        var dialog = new OpenFileDialog { Filter = "Миры CitySim (*.sav)|*.sav", InitialDirectory = SavePaths.DirectoryPath };
+        if (dialog.ShowDialog(this) != true) { viewModel.Notifications.Information("Загрузка отменена", "Файл мира не выбран."); return; }
+        if (viewModel.HasWorld && MessageBox.Show(this, "Загрузить мир? Несохранённые изменения будут потеряны.",
+            "Загрузка", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await RunOperationAsync("Загрузка мира...", async () =>
+        {
+            await viewModel.LoadAsync(dialog.FileName);
+            await RenderWorldAsync();
+        });
+        }
+        catch (Exception ex) { viewModel.ReportException("Загрузка мира", ex); }
     }
 
-    // Закрытие окна
+    private void ExitMenuItem_Click(object sender, RoutedEventArgs e) => Close();
+    private void AboutMenuItem_Click(object sender, RoutedEventArgs e) => MessageBox.Show(this,
+        "CitySim — учебный проект.\nМоделирование городской инфраструктуры.", "О программе");
+
+    private string? ChooseSavePath()
+    {
+        Directory.CreateDirectory(SavePaths.DirectoryPath);
+        var dialog = new SaveFileDialog { Filter = "Миры CitySim (*.sav)|*.sav", DefaultExt = ".sav",
+            FileName = "Мой город.sav", InitialDirectory = SavePaths.DirectoryPath, AddExtension = true };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
     private void Window_Closing(object sender, CancelEventArgs e)
     {
         if (_exitConfirmed) return;
-        var result = MessageBox.Show("Сохранить мир перед выходом?", "Выход", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (viewModel.IsBusy) { e.Cancel = true; viewModel.ReportFailure("Закрытие окна", "Дождитесь завершения текущего расчёта, загрузки или сохранения."); return; }
+        if (!viewModel.HasWorld) return;
+        var result = MessageBox.Show(this, "Сохранить мир перед выходом?", "Выход", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (result == MessageBoxResult.Cancel) { e.Cancel = true; return; }
-        if (result == MessageBoxResult.Yes && !SaveWorldWithDialog()) { e.Cancel = true; return; }
+        if (result == MessageBoxResult.Yes)
+        {
+            try
+            {
+                var path = ChooseSavePath();
+                if (path == null) { e.Cancel = true; viewModel.Notifications.Information("Выход отменён", "Файл сохранения не выбран. Окно оставлено открытым, чтобы не потерять изменения."); return; }
+                renderer?.ClearPaintBrush(); viewModel.Save(path);
+            }
+            catch (Exception ex)
+            {
+                viewModel.ReportException("Не удалось сохранить мир перед выходом", ex);
+                e.Cancel = true; return;
+            }
+        }
         _exitConfirmed = true;
     }
-
-    // Сохранение мира
-    private bool SaveWorldWithDialog() => true;
-
-    // Управление временем
-    private void PauseButton_Click(object sender, RoutedEventArgs e)
-    {
-        _isPaused = !_isPaused;
-        PauseButton.Content = _isPaused ? "Пуск" : "Пауза";
-        PauseButton.Background = new SolidColorBrush(_isPaused ? ColorWarning : ColorElevated);
-        PauseButton.Foreground = new SolidColorBrush(_isPaused ? ColorDark : ColorText);
-    }
-
-
-    // Скорость
-    private void Speed1Button_Click(object sender, RoutedEventArgs e) => SetSpeed(1);
-    private void Speed2Button_Click(object sender, RoutedEventArgs e) => SetSpeed(2);
-    private void Speed3Button_Click(object sender, RoutedEventArgs e) => SetSpeed(4);
-
-    private void SetSpeed(int speed)
-    {
-        _speed = speed;
-        _isPaused = false;
-        PauseButton.Content = "Пауза";
-        PauseButton.Background = new SolidColorBrush(ColorElevated);
-        PauseButton.Foreground = new SolidColorBrush(ColorText);
-        ApplySpeedStyle(Speed1Button, speed == 1);
-        ApplySpeedStyle(Speed2Button, speed == 2);
-        ApplySpeedStyle(Speed3Button, speed == 4);
-    }
-
-    // Изменение кнопки скорости
-    private static void ApplySpeedStyle(Button btn, bool active)
-    {
-        btn.Background = new SolidColorBrush(active ? ColorAccent : ColorElevated);
-        btn.Foreground = new SolidColorBrush(active ? ColorDark : ColorText);
-        btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-    }
-
     // Кнопки инструментов в категориях
+    private void GridVisibilityChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (!viewModel.EnsureReady("Отображение сетки") || renderer == null || sender is not MenuItem item) return;
+        renderer.ShowGrid = item.IsChecked;
+        renderer.RefreshGridVisibility();
+    }
+
+    private void ToolbarSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (renderer != null) renderer.ViewportInsets = new Thickness(350, 80, 210, Math.Max(135, e.NewSize.Height + 30));
+    }
+
     private void CategoryButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!viewModel.EnsureReady("Выбор инструмента")) return;
         if (sender is not Button btn || btn.Tag is not string tag) return;
         if (_activeCategory == tag)
         {
@@ -269,12 +240,20 @@ public partial class MainWindow : Window
             _activeCategory = null; _activeTool = null;return;
         }
         _activeCategory = tag; _activeTool = null;
+        renderer?.ClearPaintBrush();
         SubMenuPanel.Children.Clear();
         SubMenuTitle.Text = GetCategoryTitle(tag);
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population"))
+            {
+                b.ToolTip = "Этот раздел пока недоступен.";
+                ToolTipService.SetShowOnDisabled(b, true);
+            }
             b.SetResourceReference(StyleProperty, "SubmenuButtonStyle");
+            if (tool == "POP_Demo") b.Command = viewModel.DemoCommand;
+            else if (tool == "POP_Bus") b.Command = viewModel.BusLineCommand;
             b.Click += ToolButton_Click;
             SubMenuPanel.Children.Add(b);
         }
@@ -285,7 +264,7 @@ public partial class MainWindow : Window
     {
         "ROAD_Dirt_TwoWay", "ROAD_Dirt_OneWay",
         "ROAD_Ordinary_TwoWay", "ROAD_Ordinary_OneWay",
-        "ROAD_Erase", "ROAD_Cancel"
+        "ROAD_Erase", "ROUTE_Car", "ROUTE_Walk", "ROAD_Cancel"
     };
 
     private static string GetToolLabel(string tool) => tool switch
@@ -296,16 +275,42 @@ public partial class MainWindow : Window
         "ROAD_Ordinary_OneWay" => "Обычная · односторонняя",
         "ROAD_Erase" => "Стереть дорогу",
         "ROAD_Cancel" => "Отмена (Esc)",
+        "ROUTE_Car" => "Маршрут авто",
+        "ROUTE_Walk" => "Маршрут пешком",
+        "BUILD_Home" => "Жилой дом · 8 мест",
+        "BUILD_Workplace" => "Рабочие места · 20",
+        "BUILD_School" => "Школа · 30 мест",
+        "BUILD_College" => "Колледж · 30 мест",
+        "BUILD_University" => "Университет · 30 мест",
+        "BUILD_Erase" => "Снести здание",
+        "POP_Settle" => "Заселить семью",
+        "POP_Demo" => "Демонстрационный район",
+        "POP_Bus" => "Автобус по зданиям",
         _ => tool
     };
 
     // Сохраняет выбранный инструмент (из подменю) в переменную _activeTool
     private void ToolButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!viewModel.EnsureReady("Выбор инструмента")) return;
         if (sender is not Button btn) return;
         _activeTool = btn.Tag?.ToString();
 
         renderer?.ClearPaintBrush();   // сброс прошлого инструмента
+
+        if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
+        {
+            viewModel.BeginRoute(_activeTool == "ROUTE_Car" ? TravelMode.Vehicle : TravelMode.Pedestrian);
+            renderer?.SetMapTool(viewModel.SelectRouteCell); return;
+        }
+        if (_activeTool == "BUILD_Erase") { renderer?.SetMapTool(viewModel.RemoveBuilding); viewModel.Status = "Выберите здание для сноса."; return; }
+        if (_activeTool == "POP_Settle") { renderer?.SetMapTool(viewModel.SettleFamily); viewModel.Status = "Выберите жилой дом. Семья займёт четыре места."; return; }
+        if (_activeTool?.StartsWith("BUILD_", StringComparison.Ordinal) == true &&
+            Enum.TryParse<BuildingKind>(_activeTool[6..], out var kind))
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceBuilding(cell, kind));
+            viewModel.Status = "Выберите свободную клетку рядом с дорогой для здания."; return;
+        }
 
         if (_activeTool?.StartsWith("ROAD_", StringComparison.Ordinal) == true)
         {
@@ -321,29 +326,18 @@ public partial class MainWindow : Window
                 case "ROAD_Ordinary_TwoWay": renderer?.SetRoadTool(RoadType.Ordinary, RoadDirection.TwoWay); break;
                 case "ROAD_Ordinary_OneWay": renderer?.SetRoadTool(RoadType.Ordinary, RoadDirection.OneWay); break;
                 case "ROAD_Erase": renderer?.SetEraseMode(); break;
+                default: viewModel.ReportFailure("Выбор инструмента", "Этот дорожный инструмент пока не реализован."); break;
             }
+            viewModel.Status = _activeTool == "ROAD_Erase" ? "Выберите дорогу для сноса или протяните участок с зажатой ЛКМ."
+                : "Зажмите ЛКМ и протяните прямую дорогу. Между параллельными улицами оставьте два пустых ряда; жёлтые клетки предназначены для зданий.";
             return;
         }
-
-        switch (_activeTool)
-        {
-            case "Грунтовая":
-                renderer?.SetPaintBrush(Colors.Gray, 5);
-                break;
-
-            case "Асфальт":
-                renderer?.SetPaintBrush(Color.FromRgb(60, 60, 60), 10);
-                break;
-
-            case "Магистраль":
-                renderer?.SetPaintBrush(Color.FromRgb(30, 30, 30), 15);
-                break;
-
-            case "Снести":
-                renderer?.SetEraseMode(5);
-                break;
-        }
+        if (_activeTool is not ("POP_Demo" or "POP_Bus"))
+            viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
     }
+
+    private void LoadingOverlay_MouseDown(object sender, MouseButtonEventArgs e)
+    { viewModel.EnsureReady("Действие недоступно"); e.Handled = true; }
 
     private static string GetCategoryTitle(string tag) => tag switch
     {
@@ -361,26 +355,14 @@ public partial class MainWindow : Window
     private static IEnumerable<string> GetToolsForCategory(string tag) => tag switch
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
-        "Housing" => new[] { "Частный дом", "Малоэтажный", "Среднеэтажный", "Многоэтажный", "Общежитие", "Снести" },
-        "Industry" => new[] { "Шахта Fe", "Шахта Cu", "Нефтевышка", "Газ", "Завод", "Фабрика", "Электростанция", "Склад" },
+        "Housing" => new[] { "BUILD_Home", "POP_Settle", "BUILD_Erase" },
+        "Industry" => new[] { "BUILD_Workplace", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
-        "Services" => new[] { "Пожарная", "Полиция", "Больница", "Поликлиника", "Школа", "Колледж", "Вуз" },
+        "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
-        "Population" => new[] { "Демография", "Занятость", "Миграция" },
+        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Bus" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
         _ => Array.Empty<string>()
     };
 
-    // обновление ресурсов
-    private void UpdateResourcesPanel()
-    {
-        if (currentWorld == null) return;
-    }
-}
-
-// Сервис сохранений
-public class SaveService
-{
-    public void Save(World world, string path) { }
-    public World Load(string path) => new World();
 }

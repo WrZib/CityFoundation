@@ -22,6 +22,11 @@ public class World
 
     public RoadNetwork RoadNetwork { get; } = new();
 
+    public Library.Simulation.GameClock Clock { get; set; } = new();
+
+    public Library.Integration.ActivitySiteRegistry ActivitySites { get; } = new();
+    public Library.Population.CityState City { get; set; } = new();
+
     public int ChunksPerTile => WorldTile.ChunkCount;
 
     public int CellsPerChunk => WorldChunk.Size;
@@ -62,10 +67,8 @@ public class World
         int cellX = localTileX % CellsPerChunk;
         int cellY = localTileY % CellsPerChunk;
 
-        WorldChunk chunk = Tiles[tileX, tileY]
-            .Chunks[chunkX, chunkY];
-
-        return chunk.Cells[cellX, cellY];
+        var chunk = Tiles[tileX, tileY]?.Chunks[chunkX, chunkY];
+        return chunk?.Cells[cellX, cellY];
     }
 
     public void RebuildRoadNetwork() => RoadNetwork.Rebuild(Roads);
