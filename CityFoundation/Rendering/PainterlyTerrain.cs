@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Library.Models;
+using Library.Terrain;
 
 namespace CityFoundation.Rendering;
 
@@ -11,15 +12,16 @@ public static class PainterlyTerrain
     private const int Step = 16;
     private readonly record struct Pigment(double R, double G, double B, double Water, double Light);
     public static WriteableBitmap CreateTile(World world, WorldTile tile, CancellationToken token,
-        Func<Color, ChunkCell, int, int, Color>? overlay = null, int padding = 0)
+        Func<Color, ChunkCell, int, int, Color>? overlay = null, int padding = 0, WaterTopology? water = null)
     {
+        if (world.WaterBodies.Count > 0) water ??= new WaterTopology(world, token);
         if (padding is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(padding));
         const int size = WorldTile.ChunkCount * WorldChunk.Size;
         int rasterSize = size + padding * 2;
         int ox = tile.X * size, oy = tile.Y * size, side = size / Step + 3;
         var field = new Pigment[side, side];
         for (int x = 0; x < side; x++)
-        for (int y = 0; y < side; y++) field[x, y] = SamplePigment(world, ox + (x - 1) * Step, oy + (y - 1) * Step);
+            for (int y = 0; y < side; y++) field[x, y] = SamplePigment(world, ox + (x - 1) * Step, oy + (y - 1) * Step);
         var pixels = new byte[rasterSize * rasterSize * 3];
         for (int y = 0; y < rasterSize; y++)
         {
@@ -42,7 +44,7 @@ public static class PainterlyTerrain
                     int land = 0;
                     foreach (var offset in ShoreOffsets)
                         if (world.GetCell(gx + offset.X, gy + offset.Y) is { Terrain: not TerrainType.Water }) land++;
-                    double shore = land / 4.0, depth = Math.Clamp(Math.Abs(cell.Height) / 16, 0, 1);
+                    double shore = land / 4.0, depth = Math.Clamp((water == null ? Math.Abs(cell.Height) : water.Level(gx, gy) - cell.Height) / 16, 0, 1);
                     red = 96 - depth * 42 + shore * 56;
                     green = 163 - depth * 43 + shore * 29;
                     blue = 169 - depth * 28 + shore * 15;
@@ -68,22 +70,22 @@ public static class PainterlyTerrain
     {
         double red = 0, green = 0, blue = 0, weight = 0, water = 0, landHeight = 0;
         for (int dx = -1; dx <= 1; dx++)
-        for (int dy = -1; dy <= 1; dy++)
-        {
-            var cell = At(world, x + dx * 10, y + dy * 10);
-            if (cell.Terrain == TerrainType.Water) { water++; continue; }
-            landHeight += cell.Height;
-            var rgb = cell.Terrain switch
+            for (int dy = -1; dy <= 1; dy++)
             {
-                TerrainType.Forest => (R: 119.0, G: 151.0, B: 111.0),
-                TerrainType.Hills => (R: 158.0, G: 162.0, B: 123.0),
-                TerrainType.Mountains => (R: 157.0, G: 157.0, B: 143.0),
-                _ => (R: 169.0, G: 181.0, B: 129.0)
-            };
-            double rock = Math.Clamp((cell.Slope - 16) / 35, 0, .65);
-            red += rgb.R + (159 - rgb.R) * rock; green += rgb.G + (153 - rgb.G) * rock;
-            blue += rgb.B + (134 - rgb.B) * rock; weight++;
-        }
+                var cell = At(world, x + dx * 10, y + dy * 10);
+                if (cell.Terrain == TerrainType.Water) { water++; continue; }
+                landHeight += cell.Height;
+                var rgb = cell.Terrain switch
+                {
+                    TerrainType.Forest => (R: 119.0, G: 151.0, B: 111.0),
+                    TerrainType.Hills => (R: 158.0, G: 162.0, B: 123.0),
+                    TerrainType.Mountains => (R: 157.0, G: 157.0, B: 143.0),
+                    _ => (R: 169.0, G: 181.0, B: 129.0)
+                };
+                double rock = Math.Clamp((cell.Slope - 16) / 35, 0, .65);
+                red += rgb.R + (159 - rgb.R) * rock; green += rgb.G + (153 - rgb.G) * rock;
+                blue += rgb.B + (134 - rgb.B) * rock; weight++;
+            }
         if (weight == 0) { red = 169; green = 181; blue = 129; weight = 1; }
         double referenceHeight = landHeight / weight;
         double Height(int px, int py) { var cell = At(world, px, py); return cell.Terrain == TerrainType.Water ? referenceHeight : cell.Height; }

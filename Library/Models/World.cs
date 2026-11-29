@@ -17,6 +17,7 @@ public class World
     public WorldTile[,] Tiles { get; set; }
 
     public List<ResourceDeposit> ResourceDeposits { get; set; } = new();
+    public List<WaterBody> WaterBodies { get; set; } = new();
 
     public List<Road> Roads { get; set; } = new();
 

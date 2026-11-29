@@ -36,9 +36,10 @@ public class PersistenceTests
         Assert.Equal(original.Roads.Count, restored.RoadNetwork.Roads.Count);
         Assert.Equal(JsonSerializer.Serialize(original.City), JsonSerializer.Serialize(restored.City));
         Assert.Equal(JsonSerializer.Serialize(original.ResourceDeposits), JsonSerializer.Serialize(restored.ResourceDeposits));
+        Assert.NotEmpty(original.WaterBodies); Assert.Equal(original.WaterBodies, restored.WaterBodies);
         foreach (int x in new[] { 0, 63, 64, 1023, 1024, 2048, 4096, 5119 })
-        foreach (int y in new[] { 0, 63, 64, 1023, 1024, 2048, 4096, 5119 })
-            Assert.Equal(original.GetCell(x, y), restored.GetCell(x, y));
+            foreach (int y in new[] { 0, 63, 64, 1023, 1024, 2048, 4096, 5119 })
+                Assert.Equal(original.GetCell(x, y), restored.GetCell(x, y));
     }
 
     [Fact]
@@ -48,9 +49,21 @@ public class PersistenceTests
         var world = TestWorld.Create();
         foreach (var (x, y) in new[] { (0, 0), (63, 64), (64, 63), (1023, 1023), (500, 700) })
             TestWorld.SetCell(world, x, y, new(x - y, TerrainType.Hills, 13, false) { ResourceDepositId = 7 });
-        world.ResourceDeposits.Add(new() { Id = 7, Type = ResourceType.Iron, CenterX = 63, CenterY = 64,
-            RadiusCells = 10, AreaCells = 5, TotalAmount = 100, RemainingAmount = 37.5, Richness = .6,
-            DepthMeters = 12, ShapeSeed = 42, SizeMeters = 50 });
+        world.ResourceDeposits.Add(new()
+        {
+            Id = 7,
+            Type = ResourceType.Iron,
+            CenterX = 63,
+            CenterY = 64,
+            RadiusCells = 10,
+            AreaCells = 5,
+            TotalAmount = 100,
+            RemainingAmount = 37.5,
+            Richness = .6,
+            DepthMeters = 12,
+            ShapeSeed = 42,
+            SizeMeters = 50
+        });
         world.Roads.Add(new(new(10, 10), RoadType.Dirt, RoadDirection.OneWay) { OneWayFrom = new(9, 10) });
         world.Roads.Add(new(new(11, 10), RoadType.Ordinary, RoadDirection.TwoWay));
         world.Clock.SetSpeed(4); new SimulationEngine(world).Advance(TimeSpan.FromTicks(123_456)); world.Clock.SetPaused(true);
@@ -63,8 +76,8 @@ public class PersistenceTests
         Assert.Equal(JsonSerializer.Serialize(world.Roads), JsonSerializer.Serialize(loaded.Roads));
         Assert.Equal(2, loaded.RoadNetwork.FindShortestRoute(new(10, 10), new(11, 10)).Count);
         for (int x = 0; x < world.TotalCellWidth; x++)
-        for (int y = 0; y < world.TotalCellHeight; y++)
-            if (!world.GetCell(x, y)!.Value.Equals(loaded.GetCell(x, y)!.Value)) Assert.Fail($"Cell differs at {x},{y}");
+            for (int y = 0; y < world.TotalCellHeight; y++)
+                if (!world.GetCell(x, y)!.Value.Equals(loaded.GetCell(x, y)!.Value)) Assert.Fail($"Cell differs at {x},{y}");
     }
 
     [Fact]
@@ -80,6 +93,27 @@ public class PersistenceTests
     }
 
     [Fact]
+    public void AbsoluteLakeBedAndSurfaceSurviveSaveAndInvalidWaterCannotOverwriteIt()
+    {
+        using var temporary = new TemporarySave(); var world = TestWorld.Create();
+        for (int x = 100; x <= 180; x++) for (int y = 100; y <= 180; y++) TestWorld.SetCell(world, x, y, new(47, TerrainType.Water));
+        world.WaterBodies.Add(new(140, 140, 50));
+        var saves = new WorldSaveService(); saves.Save(world, temporary.Path); var loaded = saves.Load(temporary.Path);
+        Assert.Equal(world.WaterBodies, loaded.WaterBodies);
+        // Terrain's v3 has a water section; housing's historical v3 fixture has none.
+        byte[] payload;
+        using (var source = new GZipStream(File.OpenRead(temporary.Path), CompressionMode.Decompress))
+        using (var memory = new MemoryStream()) { source.CopyTo(memory); payload = memory.ToArray(); }
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(4, 4), 3);
+        using (var target = new GZipStream(File.Create(temporary.Path), CompressionLevel.Fastest)) target.Write(payload);
+        loaded = saves.Load(temporary.Path); Assert.Equal(world.WaterBodies, loaded.WaterBodies);
+        var field = new Library.Terrain.TerrainHeightField(loaded);
+        Assert.Equal(50, field.WaterLevel(140, 140)); Assert.Equal(47, field.SourceHeight(140, 140));
+        var before = File.ReadAllBytes(temporary.Path); world.WaterBodies[0] = new(140, 140, float.NaN);
+        Assert.Throws<InvalidDataException>(() => saves.Save(world, temporary.Path)); Assert.Equal(before, File.ReadAllBytes(temporary.Path));
+    }
+
+    [Fact]
     public void TruncatedValidSnapshotIsRejected()
     {
         using var temporary = new TemporarySave(); var saves = new WorldSaveService();
@@ -90,7 +124,9 @@ public class PersistenceTests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(8)] [InlineData(100)]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(100)]
     public void TruncatedOrOldSavesGiveControlledError(int length)
     {
         using var temporary = new TemporarySave(); File.WriteAllBytes(temporary.Path, new byte[length]);
@@ -98,7 +134,9 @@ public class PersistenceTests
     }
 
     [Theory]
-    [InlineData(99, 1, 1)] [InlineData(1, 1000000, 1)] [InlineData(1, -1, 1)]
+    [InlineData(99, 1, 1)]
+    [InlineData(1, 1000000, 1)]
+    [InlineData(1, -1, 1)]
     public void UnsupportedVersionOrDimensionsAreRejectedBeforeWorldAllocation(int version, int width, int height)
     {
         using var temporary = new TemporarySave();
