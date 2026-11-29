@@ -39,7 +39,8 @@ public class CityPersistenceTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void VersionOneAndTwoTerrainSnapshotsRemainReadable(int version)
+    [InlineData(3)]
+    public void LegacyTerrainSnapshotsRemainReadable(int version)
     {
         string path = Path.Combine(Path.GetTempPath(), "CityLegacy-" + Guid.NewGuid().ToString("N") + ".sav");
         try

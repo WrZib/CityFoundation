@@ -12,7 +12,7 @@ namespace Library.Persistence;
 public sealed class WorldSaveService
 {
     private const int Magic = 0x43495459;
-    private const int Version = 3;
+    private const int Version = 4;
     private const int CellBytes = 7;
 
     public void Save(World world, string path)
@@ -83,8 +83,14 @@ public sealed class WorldSaveService
         try
         {
             using var file = File.OpenRead(path);
+            // Both historical branches wrote version 3, but only terrain added a binary water section.
+            // GZip's final ISIZE identifies the layout without keeping another entire terrain snapshot in memory.
+            if (file.Length < 4) throw new InvalidDataException("Повреждённый файл сохранения.");
+            file.Seek(-4, SeekOrigin.End); Span<byte> sizeBytes = stackalloc byte[4]; file.ReadExactly(sizeBytes);
+            long uncompressedSize = BinaryPrimitives.ReadUInt32LittleEndian(sizeBytes); file.Position = 0;
             using var zip = new GZipStream(file, CompressionMode.Decompress);
-            using var reader = new BinaryReader(zip, Encoding.UTF8);
+            using var counted = new CountingReadStream(zip);
+            using var reader = new BinaryReader(counted, Encoding.UTF8);
             if (reader.ReadInt32() != Magic)
                 throw new InvalidDataException("Неизвестный формат или версия сохранения.");
             int version = reader.ReadInt32();
@@ -121,10 +127,14 @@ public sealed class WorldSaveService
                 CityStateValidator.Validate(world);
             }
             else world.City.LastDemographyDate = world.Clock.Now.Date;
-            if (version >= 3)
+            long terrainBytes = (long)width * height * WorldTile.ChunkCount * WorldTile.ChunkCount * WorldChunk.Size * WorldChunk.Size * CellBytes;
+            long waterSectionBytes = uncompressedSize - counted.Position - terrainBytes;
+            bool hasWaterSection = version >= 4 || version == 3 && waterSectionBytes != 0;
+            if (hasWaterSection)
             {
+                if (waterSectionBytes < 4 || (waterSectionBytes - 4) % 12 != 0) throw new InvalidDataException("Повреждён раздел водоёмов.");
                 int count = reader.ReadInt32();
-                if (count < 0 || count > 100000) throw new InvalidDataException("Некорректное число водоёмов.");
+                if (count < 0 || count > 100000 || count != (waterSectionBytes - 4) / 12) throw new InvalidDataException("Некорректное число водоёмов.");
                 for (int i = 0; i < count; i++) world.WaterBodies.Add(new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadSingle()));
             }
             var buffer = new byte[WorldChunk.Size * WorldChunk.Size * CellBytes];
@@ -165,6 +175,22 @@ public sealed class WorldSaveService
             throw new InvalidDataException("Недопустимый размер мира (не более 64 тайлов).");
     }
 
+    private sealed class CountingReadStream(Stream source) : Stream
+    {
+        private long position;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => position; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer) { int count = source.Read(buffer); position += count; return count; }
+        public override int ReadByte() { int value = source.ReadByte(); if (value >= 0) position++; return value; }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
     private static void ValidateWater(World world)
     {
         if (world.WaterBodies is null || world.WaterBodies.Count > 100000) throw new InvalidDataException("Некорректные данные водоёмов.");

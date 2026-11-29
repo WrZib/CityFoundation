@@ -188,6 +188,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var building = new CityBuildingService().Place(World!, cell, kind);
         Status = $"{building.Name}: вместимость {building.Capacity}.";
     });
+    public void PlaceHome(RoadCell cell, HousingType type, int floors) => RunCityAction("Строительство дома", () =>
+    {
+        var home = new CityBuildingService().PlaceHome(World!, cell, type, floors);
+        Status = $"{home.Name}: этажей {floors}, квартир {home.Housing!.Apartments}, до {home.Capacity} жителей.";
+    });
+    public void RepairHome(Guid id) => RunCityAction("Ремонт дома", () => HousingService.Repair(World!, id, 25));
     public void RemoveBuilding(RoadCell cell) => RunCityAction("Снос здания", () =>
     {
         var building = World!.City.Buildings.FirstOrDefault(b => b.Cell == cell) ?? throw new InvalidOperationException("Выберите клетку здания.");

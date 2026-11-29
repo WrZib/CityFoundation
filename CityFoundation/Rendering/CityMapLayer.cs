@@ -17,12 +17,19 @@ public sealed class CityMapLayer : FrameworkElement
     private readonly TranslateTransform selectionPosition = new();
     private readonly Dictionary<Guid, ActorVisual> actors = new();
     private readonly List<SceneItem> scene = new();
-    private readonly Dictionary<(BuildingKind Kind, int Variant), Drawing> buildingSprites = new();
+    private readonly Dictionary<BuildingAppearanceKey, Drawing> buildingSprites = new();
     private readonly Dictionary<(ActorKind Kind, int X, int Y), Drawing> actorSprites = new();
     private IReadOnlyList<RoadCell>? previousPreview, previousSelectedRoute;
     private CityState? previousCity;
     private long buildingRevision = -1, lastTimestamp, order;
     private int buildingCount = -1, generation;
+    public bool BuildingsTransparent { get; private set; }
+    public void SetBuildingsTransparent(bool transparent)
+    {
+        if (BuildingsTransparent == transparent) return;
+        BuildingsTransparent = transparent;
+        foreach (var item in scene.Where(item => item.Cell != null)) item.Visual.Opacity = transparent ? .22 : 1;
+    }
     public CityMapLayer(World world, double cellPixels)
     {
         this.world = world; this.cellPixels = cellPixels;
@@ -40,6 +47,8 @@ public sealed class CityMapLayer : FrameworkElement
             if (scene[i].Cell is { } cell && Contains(scene[i], groundPoint)) return cell;
         return null;
     }
+    public IReadOnlyList<RoadCell> PickBuildings(Point groundPoint) => scene.AsEnumerable().Reverse()
+        .Where(item => item.Cell != null && Contains(item, groundPoint)).Select(item => item.Cell!.Value).Distinct().ToArray();
     public Guid? PickResident(Point groundPoint)
     {
         for (int i = scene.Count - 1; i >= 0; i--)
@@ -112,11 +121,13 @@ public sealed class CityMapLayer : FrameworkElement
         foreach (var building in world.City.Buildings)
         {
             var item = new SceneItem { Order = order++, Cell = building.Cell };
+            item.Visual.Opacity = BuildingsTransparent ? .22 : 1;
             var center = Center(building.Cell); item.Translation.X = center.X; item.Translation.Y = center.Y;
             item.Depth = center.X + center.Y;
             int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
-            if (!buildingSprites.TryGetValue((building.Kind, variant), out var sprite))
-                buildingSprites[(building.Kind, variant)] = sprite = StylizedArt.Building(building.Kind, variant, cellPixels);
+            var key = BuildingAppearanceKey.From(building, variant);
+            if (!buildingSprites.TryGetValue(key, out var sprite))
+                buildingSprites[key] = sprite = StylizedArt.Building(building.Kind, variant, cellPixels, building.Housing);
             using (var drawing = item.Visual.RenderOpen()) drawing.DrawDrawing(sprite);
             visuals.Insert(visuals.Count - 1, item.Visual); scene.Add(item);
             dc.DrawLine(entrance, center, Center(building.Entrance));

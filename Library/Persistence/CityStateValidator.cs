@@ -13,7 +13,8 @@ internal static class CityStateValidator
             city.Vehicles is null || city.BusLines is null || city.Events is null || city.Demography is null) Fail();
         if (city!.Residents.Count > 20000 || city.Buildings.Count > 10000 || city.Households.Count > 10000 ||
             city.Vehicles.Count > 10000 || city.BusLines.Count > 1000 || city.Events.Count > 100 ||
-            city.LastDemographyDate > world.Clock.Now.Date || city.Births < 0 || city.Deaths < 0) Fail();
+            city.LastDemographyDate > world.Clock.Now.Date || city.LastHousingWearDate > world.Clock.Now.Date ||
+            city.LastHousingWearDate < Library.Simulation.GameClock.Epoch || city.Births < 0 || city.Deaths < 0) Fail();
         var settings = city.Demography;
         if (!Finite(settings.BirthChancePerFamilyPerDay) || settings.BirthChancePerFamilyPerDay > 1 ||
             !Finite(settings.BaseDailyDeathChance) || settings.BaseDailyDeathChance > 1 ||
@@ -31,6 +32,20 @@ internal static class CityStateValidator
         var cells = new HashSet<RoadCell>();
         foreach (var building in city.Buildings)
         {
+            if (building.Housing != null)
+            {
+                if (building.Kind != BuildingKind.Home) Fail();
+                building.Housing.Validate(world.Clock.Now);
+                if (HousingService.Households(world, building.Id) > building.Housing.Apartments ||
+                    HousingService.Residents(world, building.Id) > building.Capacity) Fail();
+                foreach (var family in city.Households.Where(h => h.HomeId == building.Id))
+                {
+                    if (family.MemberIds is null || family.ApartmentNumber is null || family.ApartmentNumber < 1 || family.ApartmentNumber > building.Housing.Apartments ||
+                        family.MemberIds.Count(id => people.TryGetValue(id, out var resident) && resident.IsAlive) > building.Housing.ResidentsPerApartment) Fail();
+                }
+                var occupied = city.Households.Where(h => h.HomeId == building.Id && h.MemberIds.Any(id => people.TryGetValue(id, out var person) && person.IsAlive)).ToArray();
+                if (occupied.Select(h => h.ApartmentNumber).Distinct().Count() != occupied.Length) Fail();
+            }
             if (!Enum.IsDefined(building.Kind) || !Enum.IsDefined(building.RequiredEducation) || !Enum.IsDefined(building.AwardedEducation) ||
                 building.Capacity is < 1 or > 100000 || building.StudyDaysRequired is < 1 or > 36500 ||
                 !Inside(building.Cell) || !Inside(building.Entrance) || !cells.Add(building.Cell) ||

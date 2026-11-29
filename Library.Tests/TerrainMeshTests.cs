@@ -251,6 +251,48 @@ public class TerrainMeshTests(ITestOutputHelper output)
             var image = new RenderTargetBitmap(1100, 760, 96, 96, PixelFormats.Pbgra32); image.Render(viewport); Save(image, "legacy-lake-shore.png");
         });
     }
+    [Fact]
+    public void HousingAppearanceAndTransparencyInvalidateInstanceCacheWithoutRebuildingTerrain()
+    {
+        OnSta(() =>
+        {
+            var world = TestWorld.Create();
+            for (int x = 75; x <= 100; x++) world.Roads.Add(new(new(x, 87), RoadType.Ordinary, RoadDirection.TwoWay));
+            world.RebuildRoadNetwork();
+            var home = new CityBuildingService().PlaceHome(world, new(88, 88), HousingType.HighRise, 6);
+            var viewport = new Canvas { Width = 640, Height = 480 }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(640, 480)); viewport.Arrange(new Rect(0, 0, 640, 480));
+            using var renderer = new WorldMapRenderer(viewport, content); Complete(renderer.SetWorldAsync(world));
+            renderer.FocusPosition(new(88.5, 88.5), 12); Complete(renderer.WaitForTerrainAsync());
+            var scene = renderer.MeshScene!; var buildings = (ModelVisual3D)scene.View.Children[2];
+            var first = buildings.Content; int terrainBuilds = scene.TerrainPatchBuildCount;
+            renderer.RefreshCity(null, null); Assert.Same(first, buildings.Content);
+            double originalHeight = first.Bounds.SizeY;
+            home.Housing!.Floors = 9; world.City.Revision++; renderer.RefreshCity(null, null);
+            Assert.True(buildings.Content.Bounds.SizeY > originalHeight + .8);
+            Assert.NotSame(first, buildings.Content);
+            Assert.All(Geometries(buildings.Content), geometry => Assert.Equal(1, ((DiffuseMaterial)geometry.Material).Brush.Opacity));
+            scene.SetBuildingsTransparent(true);
+            Assert.All(Geometries(buildings.Content), geometry => Assert.Equal(.18, ((DiffuseMaterial)geometry.Material).Brush.Opacity));
+            scene.SetBuildingsTransparent(false);
+            Assert.All(Geometries(buildings.Content), geometry => Assert.Equal(1, ((DiffuseMaterial)geometry.Material).Brush.Opacity));
+            var beforeWear = ((SolidColorBrush)((DiffuseMaterial)Geometries(buildings.Content).First().Material).Brush).Color;
+            home.Housing.Wear = 85; world.City.Revision++; renderer.RefreshCity(null, null);
+            var afterWear = ((SolidColorBrush)((DiffuseMaterial)Geometries(buildings.Content).First().Material).Brush).Color;
+            Assert.True(afterWear.R < beforeWear.R); Assert.Equal(terrainBuilds, scene.TerrainPatchBuildCount);
+            var roof = scene.Project(new Point3D(88.5, scene.SurfaceHeight(88.5, 88.5) + 2.75, 88.5));
+            Assert.Equal(home.Cell, scene.PickBuilding(roof));
+            scene.SetBuildingsTransparent(true); Assert.Contains(home.Cell, scene.PickBuildings(roof));
+            world.Roads.Add(new(new(77, 76), RoadType.Ordinary, RoadDirection.TwoWay)); world.RebuildRoadNetwork();
+            var edgeHome = new CityBuildingService().PlaceHome(world, new(77, 77), HousingType.HighRise, 9);
+            renderer.FocusPosition(new(77.5, 77.5), 24); Complete(renderer.WaitForTerrainAsync());
+            scene.Pan(new Vector(0, 370)); Complete(renderer.WaitForTerrainAsync());
+            var ground = scene.Project(new Point3D(77.5, scene.SurfaceHeight(77.5, 77.5), 77.5));
+            var edgeRoof = scene.Project(new Point3D(77.5, scene.SurfaceHeight(77.5, 77.5) + 2.75, 77.5));
+            Assert.True(ground.Y > 560); Assert.InRange(edgeRoof.Y, 0, 480);
+            Assert.Equal(edgeHome.Cell, scene.PickBuilding(edgeRoof));
+        });
+    }
     private static World HillWorld()
     {
         var world = TestWorld.Create();

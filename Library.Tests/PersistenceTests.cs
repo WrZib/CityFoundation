@@ -100,6 +100,13 @@ public class PersistenceTests
         world.WaterBodies.Add(new(140, 140, 50));
         var saves = new WorldSaveService(); saves.Save(world, temporary.Path); var loaded = saves.Load(temporary.Path);
         Assert.Equal(world.WaterBodies, loaded.WaterBodies);
+        // Terrain's v3 has a water section; housing's historical v3 fixture has none.
+        byte[] payload;
+        using (var source = new GZipStream(File.OpenRead(temporary.Path), CompressionMode.Decompress))
+        using (var memory = new MemoryStream()) { source.CopyTo(memory); payload = memory.ToArray(); }
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(4, 4), 3);
+        using (var target = new GZipStream(File.Create(temporary.Path), CompressionLevel.Fastest)) target.Write(payload);
+        loaded = saves.Load(temporary.Path); Assert.Equal(world.WaterBodies, loaded.WaterBodies);
         var field = new Library.Terrain.TerrainHeightField(loaded);
         Assert.Equal(50, field.WaterLevel(140, 140)); Assert.Equal(47, field.SourceHeight(140, 140));
         var before = File.ReadAllBytes(temporary.Path); world.WaterBodies[0] = new(140, 140, float.NaN);

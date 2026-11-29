@@ -38,12 +38,10 @@ public sealed class DemographySystem : ISimulationSystem
             var mother = city.Residents.FirstOrDefault(r => r.Id == family.MotherId && r.IsAlive);
             var father = city.Residents.FirstOrDefault(r => r.Id == family.FatherId && r.IsAlive);
             var home = CityBuildingService.Find(world, family.HomeId);
-            int occupied = city.Households.Where(h => h.HomeId == family.HomeId).SelectMany(h => h.MemberIds)
-                .Count(id => city.Residents.Any(r => r.Id == id && r.IsAlive));
             if (family.ExpectedBirthDate is { } due && date >= due)
             {
                 family.ExpectedBirthDate = null;
-                if (mother is null || home is null || occupied >= home.Capacity) continue;
+                if (mother is null || home is null || !HousingService.FamilyHasRoom(world, home, family)) continue;
                 var sex = city.RandomDouble() < .5 ? Sex.Female : Sex.Male;
                 var baby = new Resident { Id = city.NewId(), Name = $"{(sex == Sex.Female ? "Елена" : "Михаил")} {city.Births + 1}",
                     Sex = sex, BirthDate = date, HouseholdId = family.Id, Position = MapPosition.Center(home.Entrance),
@@ -55,7 +53,7 @@ public sealed class DemographySystem : ISimulationSystem
             }
             if (family.ExpectedBirthDate != null || mother is null || father is null || home is null ||
                 mother.Sex != Sex.Female || father.Sex != Sex.Male || mother.AgeAt(date) is < 18 or > 45 ||
-                father.AgeAt(date) is < 18 or > 70 || family.ChildrenBorn >= settings.MaximumChildren || occupied >= home.Capacity) continue;
+                father.AgeAt(date) is < 18 or > 70 || family.ChildrenBorn >= settings.MaximumChildren || !HousingService.FamilyHasRoom(world, home, family)) continue;
             if (city.RandomDouble() < settings.BirthChancePerFamilyPerDay)
                 family.ExpectedBirthDate = date.AddDays(settings.PregnancyDays);
         }

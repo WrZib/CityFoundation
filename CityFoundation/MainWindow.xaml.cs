@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         isInitializing = true;
         renderer = new WorldMapRenderer(MapViewport, MapContent) { ViewportInsets = new Thickness(350, 80, 210, 135) };
         renderer.ResidentSelected += viewModel.SelectResident;
+        renderer.BuildingSelected += OpenHousingCard;
         renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
         await RunOperationAsync("Подготовка мира...", async () =>
         {
@@ -113,6 +114,8 @@ public partial class MainWindow : Window
 
     private async Task RenderWorldAsync()
     {
+        housingCard?.Close(); housingCard = null;
+        housingBrowser?.Close(); housingBrowser = null;
         viewModel.Status = "Отрисовка карты...";
         await renderer!.SetWorldAsync(viewModel.World!);
         if (viewModel.World!.City.Buildings.Count > 0) renderer.FocusCity();
@@ -302,7 +305,10 @@ public partial class MainWindow : Window
         "ROAD_Cancel" => "Отмена (Esc)",
         "ROUTE_Car" => "Маршрут авто",
         "ROUTE_Walk" => "Маршрут пешком",
-        "BUILD_Home" => "Жилой дом · 8 мест",
+        "HOME_Detached" => "Частный дом · 1 семья",
+        "HOME_Apartment" => "Многоквартирный · 2–5 этажей",
+        "HOME_HighRise" => "Высотный · 6–9 этажей",
+        "HOME_List" => "Список домов",
         "BUILD_Workplace" => "Рабочие места · 20",
         "BUILD_School" => "Школа · 30 мест",
         "BUILD_College" => "Колледж · 30 мест",
@@ -322,18 +328,35 @@ public partial class MainWindow : Window
         _activeTool = btn.Tag?.ToString();
 
         renderer?.ClearPaintBrush();   // сброс прошлого инструмента
+        if (_activeTool == "HOME_List") { OpenHousingBrowser(); return; }
 
         if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
         {
             viewModel.BeginRoute(_activeTool == "ROUTE_Car" ? TravelMode.Vehicle : TravelMode.Pedestrian);
             renderer?.SetMapTool(viewModel.SelectRouteCell); return;
         }
+        if (_activeTool?.StartsWith("HOME_", StringComparison.Ordinal) == true &&
+            Enum.TryParse<HousingType>(_activeTool[5..], out var housingType))
+        {
+            renderer?.SetMapTool(cell =>
+            {
+                if (!viewModel.EnsureReady("Строительство дома")) return;
+                if (housingType == HousingType.Detached) viewModel.PlaceHome(cell, housingType, 1);
+                else
+                {
+                    var dialog = new HousingBuildDialog(this, housingType);
+                    if (dialog.ShowDialog() == true) viewModel.PlaceHome(cell, housingType, dialog.Model.Floors);
+                }
+            }, groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с дорогой. Для многоквартирного дома укажите этажность.";
+            return;
+        }
         if (_activeTool == "BUILD_Erase") { renderer?.SetMapTool(viewModel.RemoveBuilding); viewModel.Status = "Выберите здание для сноса."; return; }
         if (_activeTool == "POP_Settle") { renderer?.SetMapTool(viewModel.SettleFamily); viewModel.Status = "Выберите жилой дом. Семья займёт четыре места."; return; }
         if (_activeTool?.StartsWith("BUILD_", StringComparison.Ordinal) == true &&
             Enum.TryParse<BuildingKind>(_activeTool[6..], out var kind))
         {
-            renderer?.SetMapTool(cell => viewModel.PlaceBuilding(cell, kind));
+            renderer?.SetMapTool(cell => viewModel.PlaceBuilding(cell, kind), groundPlacement: true);
             viewModel.Status = "Выберите свободную клетку рядом с дорогой для здания."; return;
         }
 
@@ -361,6 +384,35 @@ public partial class MainWindow : Window
             viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
     }
 
+    private HousingCardWindow? housingCard;
+    private HousingBrowserWindow? housingBrowser;
+    private void OpenHousingBrowser()
+    {
+        if (!viewModel.EnsureReady("Список домов")) return;
+        if (housingBrowser != null)
+        {
+            if (!housingBrowser.IsVisible) housingBrowser.Show();
+            housingBrowser.Activate(); return;
+        }
+        housingBrowser = new HousingBrowserWindow(this, new HousingBrowserViewModel(viewModel, OpenHousingCard, id =>
+        {
+            var home = viewModel.World?.City.Buildings.FirstOrDefault(b => b.Id == id);
+            if (home == null) { viewModel.ReportFailure("Выбор дома", "Дом уже снесён. Обновите список."); return; }
+            renderer?.FocusPosition(MapPosition.Center(home.Cell));
+            housingBrowser?.Hide();
+            Activate();
+            OpenHousingCard(id);
+        }));
+        housingBrowser.Closed += (_, _) => housingBrowser = null;
+        housingBrowser.Show();
+    }
+    private void OpenHousingCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка дома")) return;
+        housingCard?.Close();
+        housingCard = new HousingCardWindow(this, new HousingCardViewModel(viewModel, id));
+        housingCard.Show();
+    }
     private void LoadingOverlay_MouseDown(object sender, MouseButtonEventArgs e)
     { viewModel.EnsureReady("Действие недоступно"); e.Handled = true; }
 
@@ -380,7 +432,7 @@ public partial class MainWindow : Window
     private static IEnumerable<string> GetToolsForCategory(string tag) => tag switch
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
-        "Housing" => new[] { "BUILD_Home", "POP_Settle", "BUILD_Erase" },
+        "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
         "Industry" => new[] { "BUILD_Workplace", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },

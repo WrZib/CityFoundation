@@ -1,4 +1,5 @@
 using Library.Models;
+using Library.Population;
 
 namespace Library.Construction;
 
@@ -126,6 +127,27 @@ public sealed class RoadConstructionService(World world)
         return new(removed, cells.Count, removed == 0 ? new(RoadFailure.NoRoad, start, "На выбранном участке нет дороги для сноса. Для удаления здания используйте «Снести здание».") : null);
     }
 
+    internal void UpdateBuildingsAfterRoadRemoval(IReadOnlyList<Road> original)
+    {
+        var before = original.Select(r => r.Cell).ToHashSet();
+        var after = world.RoadNetwork.Roads;
+        var buildings = new CityBuildingService();
+        foreach (var building in world.City.Buildings.ToArray())
+        {
+            var adjacent = RoadNetwork.AdjacentCells(building.Cell).ToArray();
+            if (!adjacent.Any(before.Contains)) continue;
+            var remaining = adjacent.Where(after.ContainsKey).ToArray();
+            if (remaining.Length == 0) buildings.Remove(world, building.Id);
+            else if (!after.ContainsKey(building.Entrance))
+            {
+                building.Entrance = remaining[0];
+                world.City.Revision++;
+            }
+        }
+        // Routes may have been evaluated during the preview using the old building entrance.
+        world.RebuildRoadNetwork();
+    }
+
     private bool Inside(RoadCell cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < world.TotalCellWidth / ConstructionGrid.CellSize && cell.Y < world.TotalCellHeight / ConstructionGrid.CellSize;
 
     private IEnumerable<RoadCell> Segment(RoadCell start, RoadCell end)
@@ -152,6 +174,7 @@ public sealed class RoadEditSession
     private readonly RoadConstructionService service;
     private readonly List<Road> original;
     private bool finished;
+    private bool erasing;
     public RoadEditResult LastResult { get; private set; } = new(0, 0);
 
     internal RoadEditSession(World world, RoadConstructionService service)
@@ -165,10 +188,16 @@ public sealed class RoadEditSession
     {
         if (finished) throw new InvalidOperationException("Редактирование уже завершено.");
         Restore();
+        erasing = erase;
         LastResult = erase ? service.Erase(start, end) : service.Build(start, end, type, direction);
         return LastResult;
     }
-    public RoadEditResult Commit() { finished = true; return LastResult; }
+    public RoadEditResult Commit()
+    {
+        if (!finished && erasing && LastResult.HasChanges) service.UpdateBuildingsAfterRoadRemoval(original);
+        finished = true;
+        return LastResult;
+    }
     public void Cancel() { if (!finished) Restore(); finished = true; }
     private void Restore() { world.Roads = RoadConstructionService.Copy(original); world.RebuildRoadNetwork(); }
 }

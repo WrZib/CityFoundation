@@ -18,6 +18,8 @@ public sealed partial class TerrainMeshScene
     private long useClock, workerGeneration;
     private bool workerRunning, overviewActive, treesVisible;
     private int currentLevel = -1;
+    private long skylineRevision = -1;
+    private readonly Dictionary<(int X, int Y), double> skylineHeights = new();
     public const long DefaultTerrainCacheBudget = 96L * 1024 * 1024;
     public long TerrainCacheBudgetBytes { get; set; } = DefaultTerrainCacheBudget;
     public long CachedTerrainBytes => cache.Values.Sum(e => e.Patch.EstimatedBytes);
@@ -29,6 +31,17 @@ public sealed partial class TerrainMeshScene
 
     private void RefreshTerrainSelection()
     {
+        if (skylineRevision != world.City.Revision)
+        {
+            skylineHeights.Clear();
+            foreach (var building in world.City.Buildings)
+            {
+                var coordinate = (building.Cell.X * 5 / 128, building.Cell.Y * 5 / 128);
+                double rise = Math.Max(1, .4 + (building.Housing?.Floors ?? 1) * .3);
+                skylineHeights[coordinate] = Math.Max(skylineHeights.GetValueOrDefault(coordinate), rise);
+            }
+            skylineRevision = world.City.Revision;
+        }
         int level = Zoom < 2 ? -1 : Zoom >= 8 ? 2 : 1;
         var active = new HashSet<(int X, int Y)>(); var next = new List<(PatchKey Key, double Priority)>();
         var display = new Rect(-80, -80, width + 160, height + 160);
@@ -40,7 +53,8 @@ public sealed partial class TerrainMeshScene
             {
                 double px = ((corner & 1) == 0 ? coordinate.X * 128 : Math.Min(Field.Width, (coordinate.X + 1) * 128)) / 5.0;
                 double py = ((corner & 2) == 0 ? coordinate.Y * 128 : Math.Min(Field.Height, (coordinate.Y + 1) * 128)) / 5.0;
-                bounds.Union(Project(new(px, ((corner & 4) == 0 ? range.Min : range.Max) / MetersPerUnit, py)));
+                double top = range.Max / MetersPerUnit + skylineHeights.GetValueOrDefault(coordinate);
+                bounds.Union(Project(new(px, (corner & 4) == 0 ? range.Min / MetersPerUnit : top, py)));
             }
             bool inDisplay = bounds.IntersectsWith(display);
             if (inDisplay) active.Add(coordinate);
