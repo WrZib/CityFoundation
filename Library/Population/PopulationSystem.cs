@@ -66,7 +66,8 @@ public sealed class PopulationSystem : ISimulationSystem
             if (home is null) continue;
             bool needsSchool = age is >= 6 and < 18 && person.Education.Level == EducationLevel.None ||
                 age is >= 18 and < 65 && person.PursueHigherEducation && person.Education.Level < EducationLevel.Higher;
-            if (needsSchool && person.Education.SchoolId is null)
+            if (needsSchool && person.Education.SchoolId is null &&
+                person.Employment is not { Source: EmploymentSource.Manual, StaffPositionId: not null })
             {
                 var choice = sites.Where(s => s.Kind == ActivitySiteKind.Education)
                     .Select(s => CityBuildingService.Find(world, s.Id)!)

@@ -197,6 +197,101 @@ public class PersonnelTests
         Assert.Equal("Снос предприятия", world.City.Personnel.History.Last().Reason);
     }
 
+    [Fact]
+    public void ManualAssignmentSurvivesAutomaticEnrollmentWithAvailableUniversity()
+    {
+        var city = new TestCity();
+        var (service, seat, organization) = Staff(city);
+        var world = city.World;
+        var worker = city.Father;
+        worker.PursueHigherEducation = true;
+        PlaceUniversity(world);
+        service.Hire(world, worker.Id, seat.Id);
+        var contract = Assert.IsType<EmploymentRecord>(worker.Employment);
+        var hire = Assert.Single(world.City.Personnel.History);
+
+        PopulationSystem.AssignActivities(world);
+        PopulationSystem.AssignActivities(world);
+
+        Assert.Null(worker.Education.SchoolId);
+        Assert.True(worker.PursueHigherEducation);
+        Assert.Same(contract, worker.Employment);
+        Assert.Equal(EmploymentSource.Manual, contract.Source);
+        Assert.Equal(worker.Id, Assert.Single(service.Describe(world, organization.Id).Seats).Worker?.Id);
+        Assert.Equal(hire, Assert.Single(world.City.Personnel.History));
+    }
+
+    [Fact]
+    public void AutomaticStaffAssignmentStillYieldsToAutomaticEnrollment()
+    {
+        var city = new TestCity();
+        var (service, seat, _) = Staff(city);
+        var world = city.World;
+        service.SetVacancy(world, seat.Id, true, true);
+        PopulationSystem.AssignActivities(world);
+        var worker = Assert.Single(world.City.Residents, r => r.Employment?.StaffPositionId == seat.Id);
+        Assert.Equal(EmploymentSource.Automatic, worker.Employment!.Source);
+        worker.PursueHigherEducation = true;
+        var university = PlaceUniversity(world);
+
+        PopulationSystem.AssignActivities(world);
+        PopulationSystem.AssignActivities(world);
+
+        Assert.Equal(university.Id, worker.Education.SchoolId);
+        Assert.Null(worker.Employment);
+        var release = Assert.Single(world.City.Personnel.History, e => e.ResidentId == worker.Id && e.Action == PersonnelAction.Released);
+        Assert.Equal("Зачисление на обучение", release.Reason);
+    }
+
+    [Fact]
+    public void OrdinaryEmploymentStillYieldsToAutomaticEnrollment()
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var worker = city.Father;
+        PopulationSystem.AssignActivities(world);
+        var contract = Assert.IsType<EmploymentRecord>(worker.Employment);
+        Assert.Equal(city.Work.Id, contract.WorkplaceId);
+        Assert.Equal(EmploymentSource.Ordinary, contract.Source);
+        worker.PursueHigherEducation = true;
+        var university = PlaceUniversity(world);
+
+        PopulationSystem.AssignActivities(world);
+        PopulationSystem.AssignActivities(world);
+
+        Assert.Equal(university.Id, worker.Education.SchoolId);
+        Assert.Null(worker.Employment);
+        Assert.Empty(world.City.Personnel.History);
+    }
+
+    [Fact]
+    public void ExistingEnrollmentReleasesManualAssignmentExactlyOnce()
+    {
+        var city = new TestCity();
+        var (service, seat, organization) = Staff(city);
+        var world = city.World;
+        var worker = city.Father;
+        service.Hire(world, worker.Id, seat.Id);
+        worker.PursueHigherEducation = true;
+        var university = PlaceUniversity(world);
+        worker.Education.SchoolId = university.Id;
+
+        PopulationSystem.AssignActivities(world);
+        PopulationSystem.AssignActivities(world);
+
+        Assert.Equal(university.Id, worker.Education.SchoolId);
+        Assert.Null(worker.Employment);
+        Assert.Equal(1, service.Describe(world, organization.Id).Open);
+        Assert.Collection(world.City.Personnel.History,
+            hire => Assert.Equal(PersonnelAction.Hired, hire.Action),
+            release =>
+            {
+                Assert.Equal(PersonnelAction.Released, release.Action);
+                Assert.Equal(worker.Id, release.ResidentId);
+                Assert.Equal("Житель зачислен на обучение.", release.Reason);
+            });
+    }
+
     [Theory]
     [InlineData("пенсионного")]
     [InlineData("обучение")]
@@ -243,6 +338,9 @@ public class PersonnelTests
         }
         Assert.Empty(city.World.City.Personnel.History);
     }
+
+    private static CityBuilding PlaceUniversity(World world) =>
+        new CityBuildingService().Place(world, new(41, 11), BuildingKind.University);
 
     private static (PersonnelService Service, StaffPosition Seat, Organization Organization) Staff(
         TestCity city, EducationLevel education = EducationLevel.Secondary)
