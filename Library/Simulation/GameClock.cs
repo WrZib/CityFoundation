@@ -11,7 +11,7 @@ public sealed class GameClock
 
     public void SetSpeed(int speed)
     {
-        if (speed is not (1 or 2 or 4)) throw new ArgumentOutOfRangeException(nameof(speed));
+        if (speed is not (1 or 10 or 100)) throw new ArgumentOutOfRangeException(nameof(speed));
         Speed = speed;
     }
     public void SetPaused(bool paused) => IsPaused = paused;
@@ -23,7 +23,8 @@ public sealed class GameClock
             pendingTicks < 0 || pendingTicks >= TimeSpan.TicksPerSecond)
             throw new ArgumentOutOfRangeException(nameof(elapsedTicks));
         var clock = new GameClock { ElapsedTicks = elapsedTicks, PendingTicks = pendingTicks, IsPaused = paused };
-        clock.SetSpeed(speed);
+        // Resume earlier 2x and 4x saves at normal speed.
+        clock.SetSpeed(speed is 2 or 4 ? 1 : speed);
         return clock;
     }
 }

@@ -45,8 +45,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             CanControlTime, () => ReportNotReady("Управление временем"));
         SpeedCommand = new RelayCommand(value => RunCityAction("Изменение скорости", () =>
         {
-            if (!int.TryParse(value?.ToString(), out int speed) || speed is not (1 or 2 or 4))
-                throw new InvalidOperationException("Допустимые скорости игры: ×1, ×2 и ×4.");
+            if (!int.TryParse(value?.ToString(), out int speed) || speed is not (1 or 10 or 100))
+                throw new InvalidOperationException("Допустимые скорости игры: ×1, ×10 и ×100.");
             World!.Clock.SetSpeed(speed); World.Clock.SetPaused(false); RefreshClock();
         }), _ => CanControlTime(), _ => ReportNotReady("Изменение скорости"));
         DemoCommand = new RelayCommand(() => RunCityAction("Демонстрационный район", () =>
@@ -112,8 +112,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string PauseLabel => World?.Clock.IsPaused == true ? "Пуск" : "Пауза";
     public bool IsPaused => World?.Clock.IsPaused == true;
     public bool IsSpeed1 => World?.Clock.Speed == 1;
-    public bool IsSpeed2 => World?.Clock.Speed == 2;
-    public bool IsSpeed4 => World?.Clock.Speed == 4;
+    public bool IsSpeed10 => World?.Clock.Speed == 10;
+    public bool IsSpeed100 => World?.Clock.Speed == 100;
     public RelayCommand PauseCommand { get; }
     public RelayCommand SpeedCommand { get; }
     public RelayCommand DemoCommand { get; }
@@ -268,7 +268,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void RefreshClock()
     {
         NotifyChanged(nameof(GameDate), GameDate); NotifyChanged(nameof(PauseLabel), PauseLabel); NotifyChanged(nameof(IsPaused), IsPaused);
-        NotifyChanged(nameof(IsSpeed1), IsSpeed1); NotifyChanged(nameof(IsSpeed2), IsSpeed2); NotifyChanged(nameof(IsSpeed4), IsSpeed4);
+        NotifyChanged(nameof(IsSpeed1), IsSpeed1); NotifyChanged(nameof(IsSpeed10), IsSpeed10); NotifyChanged(nameof(IsSpeed100), IsSpeed100);
     }
     private void NotifyChanged(string name, object? value)
     {
