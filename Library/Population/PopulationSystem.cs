@@ -1,5 +1,6 @@
 using Library.Integration;
 using Library.Models;
+using Library.Personnel;
 using Library.Simulation;
 using Library.Transport;
 
@@ -8,15 +9,17 @@ namespace Library.Population;
 public sealed class PopulationSystem : ISimulationSystem
 {
     private readonly JourneyService journeys = new();
-    private long lastHour = -1, cityRevision = -1, roadRevision = -1;
+    private long lastHour = -1, cityRevision = -1, roadRevision = -1, personnelRevision = -1;
 
     public void Update(World world, TimeSpan gameTimeStep)
     {
         long hour = world.Clock.ElapsedTicks / TimeSpan.TicksPerHour;
-        if (lastHour != hour || cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision)
+        if (lastHour != hour || cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision ||
+            personnelRevision != world.City.Personnel.Revision)
         {
             AssignActivities(world);
             lastHour = hour; cityRevision = world.City.Revision; roadRevision = world.RoadNetwork.Revision;
+            personnelRevision = world.City.Personnel.Revision;
         }
         foreach (var person in world.City.Residents.Where(p => p.IsAlive)) UpdateResident(world, person, gameTimeStep);
     }
@@ -26,6 +29,8 @@ public sealed class PopulationSystem : ISimulationSystem
         var city = world.City;
         var sites = world.ActivitySites.GetSites(world).ToArray();
         var occupiedJobs = new Dictionary<Guid, int>(); var occupiedSchools = new Dictionary<Guid, int>();
+        var staffing = city.Personnel.Sites.Count == 0 ? null : new StaffingIndex(city.Personnel);
+        var occupiedSeats = new HashSet<Guid>();
         foreach (var person in city.Residents.Where(p => p.IsAlive))
         {
             int age = person.AgeAt(world.Clock.Now);
@@ -35,8 +40,21 @@ public sealed class PopulationSystem : ISimulationSystem
                 person.Education.SchoolId = null;
             else occupiedSchools[school.Id] = occupiedSchools.GetValueOrDefault(school.Id) + 1;
             var job = CityBuildingService.Find(world, person.Employment?.WorkplaceId);
+            if (person.Employment?.StaffPositionId is Guid seatId)
+            {
+                var seat = staffing?.Find(seatId);
+                var problem = job == null || seat == null || seat.Site.BuildingId != job.Id
+                    ? "Штатное место или предприятие недоступно."
+                    : PersonnelService.Eligibility(person, world.Clock.Now, job.RequiredEducation, seat.Job.Requirements);
+                if (problem == null && (occupiedJobs.GetValueOrDefault(job!.Id) >= job.Capacity || !occupiedSeats.Add(seatId)))
+                    problem = "Занятость превышает вместимость предприятия или штатного места.";
+                if (problem != null) PersonnelService.Release(world, person, problem, staffing);
+                else occupiedJobs[job!.Id] = occupiedJobs.GetValueOrDefault(job.Id) + 1;
+                continue;
+            }
             if (job is null || age < 18 || age >= 65 || person.Education.SchoolId != null ||
-                person.Education.Level < job.RequiredEducation || occupiedJobs.GetValueOrDefault(job.Id) >= job.Capacity)
+                person.Education.Level < job.RequiredEducation || occupiedJobs.GetValueOrDefault(job.Id) >= job.Capacity ||
+                staffing?.Buildings.Contains(job.Id) == true)
                 person.Employment = null;
             else occupiedJobs[job.Id] = occupiedJobs.GetValueOrDefault(job.Id) + 1;
         }
@@ -59,23 +77,40 @@ public sealed class PopulationSystem : ISimulationSystem
                 if (choice != null)
                 {
                     if (person.Employment is { } previousJob)
+                    {
                         occupiedJobs[previousJob.WorkplaceId] = Math.Max(0, occupiedJobs.GetValueOrDefault(previousJob.WorkplaceId) - 1);
-                    person.Education.SchoolId = choice.Id; person.Education.StudyDays = 0; person.Employment = null;
+                        if (previousJob.StaffPositionId is Guid seatId) occupiedSeats.Remove(seatId);
+                        PersonnelService.Release(world, person, "Зачисление на обучение", staffing);
+                    }
+                    person.Education.SchoolId = choice.Id; person.Education.StudyDays = 0;
                     occupiedSchools[choice.Id] = occupiedSchools.GetValueOrDefault(choice.Id) + 1;
                     city.Log(world.Clock.Now, $"{person.Name}: зачисление в {choice.Name}.");
                 }
             }
             if (age is >= 18 and < 65 && person.Education.SchoolId is null && person.Employment is null)
             {
-                var job = sites.Where(s => s.Kind == ActivitySiteKind.Work).Select(s => CityBuildingService.Find(world, s.Id)!)
+                var choice = sites.Where(s => s.Kind == ActivitySiteKind.Work).Select(s => CityBuildingService.Find(world, s.Id)!)
                     .Where(b => b.RequiredEducation <= person.Education.Level && occupiedJobs.GetValueOrDefault(b.Id) < b.Capacity)
-                    .OrderBy(b => Math.Abs(b.Entrance.X - home.Entrance.X) + Math.Abs(b.Entrance.Y - home.Entrance.Y))
-                    .FirstOrDefault(b => world.RoadNetwork.FindShortestRoute(home.Entrance, b.Entrance, TravelMode.Pedestrian).Count > 0);
-                if (job != null)
+                    .Select(b => (Building: b, Managed: staffing?.Buildings.Contains(b.Id) == true))
+                    .Select(candidate => (candidate.Building, candidate.Managed, Seat: candidate.Managed
+                        ? staffing!.FindAutomaticSeat(candidate.Building.Id, person, occupiedSeats) : null))
+                    .Where(candidate => !candidate.Managed || candidate.Seat != null)
+                    .OrderBy(candidate => Math.Abs(candidate.Building.Entrance.X - home.Entrance.X) +
+                        Math.Abs(candidate.Building.Entrance.Y - home.Entrance.Y))
+                    .FirstOrDefault(candidate => world.RoadNetwork.FindShortestRoute(home.Entrance, candidate.Building.Entrance, TravelMode.Pedestrian).Count > 0);
+                if (choice.Building is { } job)
                 {
-                    person.Employment = new() { WorkplaceId = job.Id, HiredOn = world.Clock.Now.Date };
+                    if (choice.Seat is { } seat)
+                    {
+                        PersonnelService.Assign(world, person, seat, EmploymentSource.Automatic, staffing!);
+                        occupiedSeats.Add(seat.Position.Id);
+                    }
+                    else
+                    {
+                        person.Employment = new() { WorkplaceId = job.Id, HiredOn = world.Clock.Now.Date };
+                        city.Log(world.Clock.Now, $"{person.Name}: трудоустройство в {job.Name}.");
+                    }
                     occupiedJobs[job.Id] = occupiedJobs.GetValueOrDefault(job.Id) + 1;
-                    city.Log(world.Clock.Now, $"{person.Name}: трудоустройство в {job.Name}.");
                 }
             }
         }

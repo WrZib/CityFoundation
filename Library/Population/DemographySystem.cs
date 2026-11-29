@@ -1,4 +1,5 @@
 using Library.Models;
+using Library.Personnel;
 using Library.Simulation;
 
 namespace Library.Population;
@@ -24,7 +25,8 @@ public sealed class DemographySystem : ISimulationSystem
             double chance = settings.BaseDailyDeathChance * Math.Pow(1 + Math.Max(0, age) / 40.0, 4);
             if (age < settings.MaximumAgeYears && city.RandomDouble() >= chance) continue;
             person.IsAlive = false; person.Activity = ResidentActivity.Deceased;
-            person.Employment = null; person.Education.SchoolId = null; person.Journey = null;
+            PersonnelService.Release(world, person, "Смерть работника");
+            person.Education.SchoolId = null; person.Journey = null;
             if (person.CurrentVehicleId is { } riding)
                 city.Vehicles.FirstOrDefault(v => v.Id == riding)?.PassengerIds.Remove(person.Id);
             person.CurrentVehicleId = null;

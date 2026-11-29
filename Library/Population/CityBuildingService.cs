@@ -1,6 +1,7 @@
 using Library.Construction;
 using Library.Integration;
 using Library.Models;
+using Library.Personnel;
 
 namespace Library.Population;
 
@@ -45,6 +46,7 @@ public sealed class CityBuildingService
     {
         var building = world.City.Buildings.SingleOrDefault(b => b.Id == id);
         if (building is null) return;
+        PersonnelService.RemoveSite(world, id);
         world.City.Buildings.Remove(building);
         foreach (var household in world.City.Households.Where(h => h.HomeId == id)) household.HomeId = null;
         foreach (var resident in world.City.Residents)
