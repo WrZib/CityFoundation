@@ -243,6 +243,33 @@ public class TextileProductionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void RoadRepairsRestoreCommuteAndProductionWithoutReplacingManualContract()
+    {
+        var test = new TestTextile(7.5);
+        var world = test.World;
+        test.Hire(test.City.Mother, JobRole.Spinner);
+        var contract = test.City.Mother.Employment;
+        var gap = new RoadCell(11, 10);
+        var road = world.Roads.Single(r => r.Cell == gap);
+        world.Roads.Remove(road);
+        world.RebuildRoadNetwork();
+        test.Supply(MaterialKind.Cotton, 2);
+        var order = test.Queue("cotton-yarn", 1);
+        var engine = test.City.Engine();
+        engine.AdvanceGameTime(TimeSpan.FromHours(1));
+        Assert.Same(contract, test.City.Mother.Employment);
+        Assert.Equal(OrderStatus.WaitingWorkers, order.Status);
+        Assert.Equal(0, order.Batch.WorkDone);
+
+        world.Roads.Add(road);
+        world.RebuildRoadNetwork();
+        engine.AdvanceGameTime(TimeSpan.FromMinutes(20));
+        Assert.Same(contract, test.City.Mother.Employment);
+        Assert.Equal(test.Id, test.City.Mother.CurrentBuildingId);
+        Assert.Equal(OrderStatus.Completed, order.Status);
+    }
+
+    [Fact]
     public void FactoryDemolitionUsesSharedServiceAndLeavesNoOrphanedOrdersOrSeats()
     {
         var test = new TestTextile();

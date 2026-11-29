@@ -127,10 +127,15 @@ public class PersonnelTests
         Assert.Same(contract, city.Father.Employment);
         Assert.Equal(seat.Id, contract.StaffPositionId);
         service.SetVacancy(world, second.Id, true, false);
+        var interrupted = world.Roads.Single(r => r.Cell.X == 50);
+        world.Roads.Remove(interrupted);
+        world.RebuildRoadNetwork();
         service.Transfer(world, city.Father.Id, second.Id);
         Assert.Same(contract, city.Father.Employment);
         Assert.Equal(5, contract.DaysWorked);
 
+        world.Roads.Add(interrupted);
+        world.RebuildRoadNetwork();
         var other = new CityBuildingService().Place(world, new(60, 11), BuildingKind.Workplace);
         var site = service.AttachSite(world, organization.Id, other.Id);
         var third = service.CreatePosition(world, site.Id, division.Id, seat.JobId);

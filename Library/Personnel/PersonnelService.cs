@@ -70,6 +70,7 @@ public sealed partial class PersonnelService
         if (!roster.Policies[seat.Position.Id].IsOpen) return "Сначала откройте вакансию.";
         if (employees[workplace.Id].Count(r => r.Id != person.Id) >= workplace.Capacity)
             return "Предприятие достигло предельной вместимости.";
+        if (person.Employment?.WorkplaceId == workplace.Id) return null;
 
         var home = CityBuildingService.Find(world, world.City.Households.FirstOrDefault(h => h.Id == person.HouseholdId)?.HomeId);
         if (home == null || world.RoadNetwork.FindShortestRoute(home.Entrance, workplace.Entrance, TravelMode.Pedestrian).Count == 0)
@@ -93,7 +94,7 @@ public sealed partial class PersonnelService
     {
         var previous = person.Employment;
         var oldSeat = roster.Find(previous?.StaffPositionId);
-        var oldLabel = oldSeat != null ? $"{oldSeat.Site.Name} / {oldSeat.Job.Name}" :
+        var oldLabel = oldSeat != null ? $"{oldSeat.Organization.Name} / {oldSeat.Site.Name} / {oldSeat.Job.Name}" :
             CityBuildingService.Find(world, previous?.WorkplaceId)?.Name;
         if (previous?.WorkplaceId != seat.Site.BuildingId)
             person.Employment = new EmploymentRecord { WorkplaceId = seat.Site.BuildingId, HiredOn = world.Clock.Now.Date };

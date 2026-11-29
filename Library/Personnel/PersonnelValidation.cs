@@ -82,7 +82,8 @@ internal static class PersonnelValidation
                 e.ResidentId == Guid.Empty || e.OrganizationId == Guid.Empty || !Enum.IsDefined(e.Action) ||
                 !PersonnelService.ValidName(e.OrganizationName) || !PersonnelService.ValidName(e.SiteName) ||
                 !PersonnelService.ValidName(e.JobName) || string.IsNullOrWhiteSpace(e.ResidentName) || e.ResidentName.Length > 200 ||
-                string.IsNullOrWhiteSpace(e.Reason) || e.Reason.Length > 250 || e.PreviousAssignment?.Length > 250))
+                string.IsNullOrWhiteSpace(e.Reason) || e.Reason.Length > 250 ||
+                e.PreviousAssignment?.Length > 3 * PersonnelService.NameLimit + 6))
             throw Invalid("Неверная запись кадровой истории.");
 
         Dictionary<Guid, T> Index<T>(List<T>? list, Func<T, Guid> key, int limit = PersonnelService.StructureLimit) where T : class
