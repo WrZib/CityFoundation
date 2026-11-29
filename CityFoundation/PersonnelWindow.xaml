@@ -1,0 +1,160 @@
+<Window x:Class="CityFoundation.PersonnelWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Кадровая политика" Width="1040" Height="690" MinWidth="790" MinHeight="535"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Кадровая политика" Style="{StaticResource ModuleTitle}"/>
+            <WrapPanel>
+                <TextBlock Text="Организация" Style="{StaticResource ModuleLabel}"/>
+                <ComboBox Width="260" ItemsSource="{Binding Organizations}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                          SelectedValue="{Binding OrganizationId, Mode=TwoWay}" IsEnabled="{Binding IsEditable}"/>
+                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </WrapPanel>
+            <ProgressBar Height="5" Margin="0,8,0,10" Maximum="100" Value="{Binding Coverage, Mode=OneWay}"
+                         Foreground="{StaticResource ModuleAccent}" AutomationProperties.Name="Укомплектованность штата"/>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notice}" Style="{StaticResource ModuleNotice}"/>
+        <TabControl IsEnabled="{Binding IsEditable}">
+            <TabItem Header="Структура">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="358"/></Grid.ColumnDefinitions>
+                    <TreeView x:Name="Hierarchy" ItemsSource="{Binding Tree}" SelectedItemChanged="SelectStructure" Margin="0,0,12,0"
+                              AutomationProperties.Name="Организационная структура">
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate ItemsSource="{Binding Children}"><TextBlock Text="{Binding Title}"/></HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                        <TreeView.ItemContainerStyle>
+                            <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True"/></Style>
+                        </TreeView.ItemContainerStyle>
+                    </TreeView>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Название" Style="{StaticResource ModuleLabel}"/>
+                            <TextBox Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                                     AutomationProperties.Name="Название элемента структуры"/>
+                            <TextBlock Text="Объединение организации" Style="{StaticResource ModuleLabel}"/>
+                            <ComboBox ItemsSource="{Binding Associations}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                      SelectedValue="{Binding AssociationId, Mode=TwoWay}"/>
+                            <WrapPanel Margin="0,5,0,8">
+                                <Button Content="Новое объединение" Command="{Binding StructureCommand}" CommandParameter="Association"/>
+                                <Button Content="Новая организация" Command="{Binding StructureCommand}" CommandParameter="Organization"/>
+                                <Button Content="Новый департамент" Command="{Binding StructureCommand}" CommandParameter="Department"/>
+                                <Button Content="Новый отдел" Command="{Binding StructureCommand}" CommandParameter="Division"
+                                        ToolTip="Выберите родительский департамент в дереве."/>
+                            </WrapPanel>
+                            <TextBlock Text="Должность и квалификация" Style="{StaticResource ModuleLabel}"/>
+                            <WrapPanel>
+                                <ComboBox Width="194" ItemsSource="{Binding Roles}" DisplayMemberPath="Label" SelectedValuePath="Role"
+                                          SelectedValue="{Binding Role, Mode=TwoWay}" AutomationProperties.Name="Профессиональная роль"/>
+                                <ComboBox Width="145" ItemsSource="{Binding Educations}" DisplayMemberPath="Label" SelectedValuePath="Education"
+                                          SelectedValue="{Binding Education, Mode=TwoWay}" AutomationProperties.Name="Минимальное образование"/>
+                                <Button Content="Создать должность" Command="{Binding StructureCommand}" CommandParameter="Job"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,8">
+                                <Button Content="Сохранить выбранное" Command="{Binding StructureCommand}" CommandParameter="Save"/>
+                                <Button Content="Удалить выбранное" Command="{Binding StructureCommand}" CommandParameter="Delete"/>
+                            </WrapPanel>
+                            <TextBlock Text="Свободное для подключения предприятие" Style="{StaticResource ModuleLabel}"/>
+                            <ComboBox ItemsSource="{Binding Workplaces}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                      SelectedValue="{Binding WorkplaceId, Mode=TwoWay}"/>
+                            <Button Content="Подключить площадку" HorizontalAlignment="Left" Command="{Binding StructureCommand}" CommandParameter="Attach"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Штат и вакансии">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <WrapPanel>
+                        <TextBlock Text="Новое место" Style="{StaticResource ModuleLabel}"/>
+                        <ComboBox Width="170" ItemsSource="{Binding Sites}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectedValue="{Binding StaffSiteId, Mode=TwoWay}" AutomationProperties.Name="Площадка"/>
+                        <ComboBox Width="170" ItemsSource="{Binding Divisions}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectedValue="{Binding StaffDivisionId, Mode=TwoWay}" AutomationProperties.Name="Отдел"/>
+                        <ComboBox Width="175" ItemsSource="{Binding Jobs}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectedValue="{Binding StaffJobId, Mode=TwoWay}" AutomationProperties.Name="Должность"/>
+                        <Button Content="Добавить место" Command="{Binding StaffCommand}" CommandParameter="Create"/>
+                    </WrapPanel>
+                    <DataGrid Grid.Row="1" Margin="0,5,0,4" ItemsSource="{Binding Seats}" SelectedValuePath="Id"
+                              SelectedValue="{Binding SeatId, Mode=TwoWay}" AutomationProperties.Name="Штатные места">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Площадка" Width="1.1*" Binding="{Binding Site}" ElementStyle="{StaticResource ModuleTableText}"/>
+                            <DataGridTextColumn Header="Отдел" Width="1.0*" Binding="{Binding Division}" ElementStyle="{StaticResource ModuleTableText}"/>
+                            <DataGridTextColumn Header="Должность" Width="1.5*" Binding="{Binding Job}" ElementStyle="{StaticResource ModuleTableText}"/>
+                            <DataGridTextColumn Header="Образование" Width="120" Binding="{Binding Education}"/>
+                            <DataGridTextColumn Header="Работник" Width="*" Binding="{Binding Worker}"/>
+                            <DataGridTextColumn Header="Вакансия" Width="85" Binding="{Binding State}"/>
+                            <DataGridCheckBoxColumn Header="Авто" Width="55" Binding="{Binding AutoFill}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Grid.Row="2">
+                        <Button Content="Открыть вручную" Command="{Binding StaffCommand}" CommandParameter="Open"/>
+                        <Button Content="Переключить автоподбор" Command="{Binding StaffCommand}" CommandParameter="Auto"/>
+                        <Button Content="Закрыть вакансию" Command="{Binding StaffCommand}" CommandParameter="Close"/>
+                        <Button Content="Удалить место" Command="{Binding StaffCommand}" CommandParameter="Delete"/>
+                        <CheckBox Content="Только подходящие кандидаты" IsChecked="{Binding EligibleOnly}" Foreground="{StaticResource ModuleText}"
+                                  VerticalAlignment="Center" Margin="5,0,0,0"/>
+                        <TextBlock Text="{Binding CandidateHint}" Style="{StaticResource ModuleLabel}" Margin="8,3,0,3"/>
+                    </WrapPanel>
+                    <DataGrid Grid.Row="3" Margin="0,5,0,4" ItemsSource="{Binding Candidates}" SelectedValuePath="Id"
+                              SelectedValue="{Binding CandidateId, Mode=TwoWay}" AutomationProperties.Name="Кандидаты на выбранное свободное место">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Кандидат" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Возраст" Width="64" Binding="{Binding Age}"/>
+                            <DataGridTextColumn Header="Образование" Width="125" Binding="{Binding Education}"/>
+                            <DataGridTextColumn Header="Операция" Width="100" Binding="{Binding Action}"/>
+                            <DataGridTextColumn Header="Причина отказа" Width="2*" Binding="{Binding Problem}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Grid.Row="4">
+                        <Button Content="Назначить кандидата" Command="{Binding StaffCommand}" CommandParameter="Hire"/>
+                        <Button Content="Перевести кандидата" Command="{Binding StaffCommand}" CommandParameter="Transfer"/>
+                        <Button Content="Уволить работника места" Command="{Binding StaffCommand}" CommandParameter="Dismiss"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Сотрудники">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="2*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <DataGrid ItemsSource="{Binding Employees}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Житель" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Площадка" Width="*" Binding="{Binding Site}"/>
+                            <DataGridTextColumn Header="Отдел" Width="*" Binding="{Binding Division}"/>
+                            <DataGridTextColumn Header="Должность" Width="1.2*" Binding="{Binding Job}"/>
+                            <DataGridTextColumn Header="Образование" Width="110" Binding="{Binding Education}"/>
+                            <DataGridTextColumn Header="С даты" Width="100" Binding="{Binding HiredOn}"/>
+                            <DataGridTextColumn Header="Дней работы" Width="95" Binding="{Binding DaysWorked}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Departments}" Margin="0,10,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Отдел" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Штатных мест" Width="125" Binding="{Binding Seats}"/>
+                            <DataGridTextColumn Header="Занятых мест" Width="125" Binding="{Binding Workers}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Кадровая история">
+                <DataGrid ItemsSource="{Binding Decisions}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Дата" Width="100" Binding="{Binding Date}"/>
+                        <DataGridTextColumn Header="Житель" Width="100" Binding="{Binding Resident}"/>
+                        <DataGridTextColumn Header="Организация" Width="*" Binding="{Binding Organization}"/>
+                        <DataGridTextColumn Header="Площадка" Width="*" Binding="{Binding Site}"/>
+                        <DataGridTextColumn Header="Должность" Width="*" Binding="{Binding Position}"/>
+                        <DataGridTextColumn Header="Причина" Width="1.4*" Binding="{Binding Reason}"/>
+                        <DataGridTextColumn Header="Предыдущее место" Width="*" Binding="{Binding Previous}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

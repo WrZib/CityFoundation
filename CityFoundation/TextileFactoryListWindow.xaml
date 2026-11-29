@@ -1,0 +1,32 @@
+<Window x:Class="CityFoundation.TextileFactoryListWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Текстильные предприятия" Width="815" Height="440" MinWidth="640" MinHeight="315"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <Grid Margin="16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,10">
+            <TextBlock Text="Текстильные предприятия" Style="{StaticResource ModuleTitle}"/>
+            <TextBlock Text="{Binding Summary}" Foreground="{StaticResource ModuleMuted}"/>
+        </StackPanel>
+        <WrapPanel Grid.Row="2" Margin="0,10,0,0">
+            <Button Content="Открыть карточку" Command="{Binding OpenCommand}"/>
+            <Button Content="Найти на карте" Command="{Binding FocusCommand}"/>
+            <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
+        </WrapPanel>
+        <DataGrid Grid.Row="1" ItemsSource="{Binding Factories}" SelectedValuePath="Id" SelectedValue="{Binding SelectedId, Mode=TwoWay}"
+                  IsEnabled="{Binding IsEditable}" AutomationProperties.Name="Список фабрик">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Фабрика" Width="1.4*" MinWidth="142" Binding="{Binding Name}"/>
+                <DataGridTextColumn Header="Клетка" Width="70" MinWidth="65" Binding="{Binding Location}"/>
+                <DataGridTextColumn Header="Статус" Width="*" MinWidth="115" Binding="{Binding Status}"/>
+                <DataGridTextColumn Header="Кадры" Width="105" MinWidth="84" Binding="{Binding Staffing}"/>
+                <DataGridTextColumn Header="Заказов в работе" Width="116" MinWidth="105" Binding="{Binding ActiveOrders}"/>
+                <DataGridTextColumn Header="Труд в мин." Width="84" MinWidth="79" Binding="{Binding WorkRate}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</Window>

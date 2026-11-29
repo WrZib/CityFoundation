@@ -13,6 +13,8 @@ using Xunit;
 
 namespace Library.Tests;
 
+// The WPF pack resource stream cache is shared across STA threads.
+[Collection("WPF XAML resources")]
 public class InterfaceRenderingTests
 {
     [Theory]

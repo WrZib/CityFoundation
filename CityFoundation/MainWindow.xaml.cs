@@ -10,10 +10,13 @@ using System.Windows.Input;
 using Library.Models;
 using CityFoundation.Rendering;
 using CityFoundation.ViewModels;
+using CityFoundation.ViewModels.Personnel;
+using CityFoundation.ViewModels.Textile;
 using CityFoundation.Services;
 using Microsoft.Win32;
 using System.Windows.Threading;
 using Library.Population;
+using Library.Textile;
 using System.Windows.Media;
 
 namespace CityFoundation;
@@ -96,7 +99,7 @@ public partial class MainWindow : Window
         isInitializing = true;
         renderer = new WorldMapRenderer(MapViewport, MapContent) { ViewportInsets = new Thickness(350, 80, 210, 135) };
         renderer.ResidentSelected += viewModel.SelectResident;
-        renderer.BuildingSelected += OpenHousingCard;
+        renderer.BuildingSelected += OpenBuildingCard;
         renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
         await RunOperationAsync("Подготовка мира...", async () =>
         {
@@ -310,6 +313,8 @@ public partial class MainWindow : Window
         "HOME_HighRise" => "Высотный · 6–9 этажей",
         "HOME_List" => "Список домов",
         "BUILD_Workplace" => "Рабочие места · 20",
+        "TEXTILE_Build" => "Построить текстильную фабрику",
+        "TEXTILE_List" => "Текстильные предприятия",
         "BUILD_School" => "Школа · 30 мест",
         "BUILD_College" => "Колледж · 30 мест",
         "BUILD_University" => "Университет · 30 мест",
@@ -317,6 +322,7 @@ public partial class MainWindow : Window
         "POP_Settle" => "Заселить семью",
         "POP_Demo" => "Демонстрационный район",
         "POP_Bus" => "Автобус по зданиям",
+        "POP_Personnel" => "Кадровая политика",
         _ => tool
     };
 
@@ -329,6 +335,14 @@ public partial class MainWindow : Window
 
         renderer?.ClearPaintBrush();   // сброс прошлого инструмента
         if (_activeTool == "HOME_List") { OpenHousingBrowser(); return; }
+        if (_activeTool == "POP_Personnel") { OpenPersonnel(); return; }
+        if (_activeTool == "TEXTILE_List") { OpenTextileList(); return; }
+        if (_activeTool == "TEXTILE_Build")
+        {
+            renderer?.SetMapTool(viewModel.PlaceTextileFactory, groundPlacement: true);
+            viewModel.Status = "Выберите свободную пригодную клетку рядом с дорогой.";
+            return;
+        }
 
         if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
         {
@@ -351,7 +365,7 @@ public partial class MainWindow : Window
             viewModel.Status = "Выберите клетку рядом с дорогой. Для многоквартирного дома укажите этажность.";
             return;
         }
-        if (_activeTool == "BUILD_Erase") { renderer?.SetMapTool(viewModel.RemoveBuilding); viewModel.Status = "Выберите здание для сноса."; return; }
+        if (_activeTool == "BUILD_Erase") { renderer?.SetMapTool(ConfirmBuildingRemoval); viewModel.Status = "Выберите здание для сноса."; return; }
         if (_activeTool == "POP_Settle") { renderer?.SetMapTool(viewModel.SettleFamily); viewModel.Status = "Выберите жилой дом. Семья займёт четыре места."; return; }
         if (_activeTool?.StartsWith("BUILD_", StringComparison.Ordinal) == true &&
             Enum.TryParse<BuildingKind>(_activeTool[6..], out var kind))
@@ -386,6 +400,84 @@ public partial class MainWindow : Window
 
     private HousingCardWindow? housingCard;
     private HousingBrowserWindow? housingBrowser;
+    private PersonnelWindow? personnelWindow;
+    private TextileFactoryListWindow? textileList;
+    private TextileFactoryCardWindow? textileCard;
+
+    private void OpenBuildingCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Выбор здания")) return;
+        if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
+        else OpenHousingCard(id);
+    }
+
+    private void OpenPersonnel(Guid? organizationId = null)
+    {
+        if (!viewModel.EnsureReady("Кадровая политика")) return;
+        if (personnelWindow != null)
+        {
+            if (organizationId is Guid id && personnelWindow.DataContext is PersonnelViewModel model)
+                model.FocusOrganization(id);
+            personnelWindow.Activate();
+            return;
+        }
+        personnelWindow = new PersonnelWindow(this, new PersonnelViewModel(viewModel, organizationId));
+        personnelWindow.Closed += (_, _) => personnelWindow = null;
+        personnelWindow.Show();
+    }
+
+    private void OpenTextileList()
+    {
+        if (!viewModel.EnsureReady("Текстильные предприятия")) return;
+        if (textileList != null)
+        {
+            if (!textileList.IsVisible) textileList.Show();
+            textileList.Activate();
+            return;
+        }
+        textileList = new TextileFactoryListWindow(this, new TextileFactoryListViewModel(viewModel, OpenTextileCard, id =>
+        {
+            var factory = viewModel.World!.City.Buildings.FirstOrDefault(b => b.Id == id);
+            if (factory == null) { viewModel.ReportFailure("Найти фабрику", "Предприятие уже снесено."); return; }
+            renderer?.FocusPosition(MapPosition.Center(factory.Cell));
+            textileList?.Hide();
+            Activate();
+        }, id => OpenPersonnel(id)));
+        textileList.Closed += (_, _) => textileList = null;
+        textileList.Show();
+    }
+
+    private void OpenTextileCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка фабрики")) return;
+        if (TextileFactoryService.Find(viewModel.World!, id) == null)
+        {
+            viewModel.ReportFailure("Карточка фабрики", "Предприятие уже снесено.");
+            return;
+        }
+        if (textileCard?.DataContext is TextileFactoryCardViewModel current && current.BuildingId == id)
+        {
+            textileCard.Activate();
+            return;
+        }
+        textileCard?.Close();
+        textileCard = new TextileFactoryCardWindow(this, new TextileFactoryCardViewModel(viewModel, id, org => OpenPersonnel(org)));
+        textileCard.Closed += (_, _) => textileCard = null;
+        textileCard.Show();
+    }
+
+    private void ConfirmBuildingRemoval(RoadCell cell)
+    {
+        if (!viewModel.EnsureReady("Снос здания")) return;
+        var world = viewModel.World!;
+        var building = world.City.Buildings.FirstOrDefault(b => b.Cell == cell);
+        if (building != null && TextileFactoryService.DemolitionImpact(world, building.Id) is { } impact &&
+            MessageBox.Show(this, $"Снести «{building.Name}»?\n\n{impact}", "Снос фабрики",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        viewModel.RemoveBuilding(cell);
+    }
+
     private void OpenHousingBrowser()
     {
         if (!viewModel.EnsureReady("Список домов")) return;
@@ -433,11 +525,11 @@ public partial class MainWindow : Window
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
-        "Industry" => new[] { "BUILD_Workplace", "BUILD_Erase" },
+        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
-        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Bus" },
+        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Bus", "POP_Personnel" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
         _ => Array.Empty<string>()
     };

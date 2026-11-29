@@ -1,0 +1,170 @@
+<Window x:Class="CityFoundation.TextileFactoryCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding FactoryName}" Width="1010" Height="680" MinWidth="790" MinHeight="535"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="{Binding FactoryName}" Style="{StaticResource ModuleTitle}"/>
+            <WrapPanel>
+                <TextBlock Text="{Binding Summary}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
+            </WrapPanel>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notice}" Style="{StaticResource ModuleNotice}"/>
+        <TabControl IsEnabled="{Binding IsEditable}">
+            <TabItem Header="Цеха и оборудование">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="147"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <DataGrid ItemsSource="{Binding Workshops}" SelectedValuePath="Id" SelectedValue="{Binding WorkshopId, Mode=TwoWay}"
+                              AutomationProperties.Name="Цеха">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Цех" Width="*" Binding="{Binding Name}"/>
+                            <DataGridCheckBoxColumn Header="Включён" Width="75" Binding="{Binding Enabled}"/>
+                            <DataGridTextColumn Header="Требуемая роль" Width="1.2*" Binding="{Binding Role}"/>
+                            <DataGridTextColumn Header="На смене" Width="90" Binding="{Binding Working}"/>
+                            <DataGridTextColumn Header="Активных станков" Width="126" Binding="{Binding Stations}"/>
+                            <DataGridTextColumn Header="Труд в мин." Width="95" Binding="{Binding WorkRate}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Grid.Row="1" Margin="0,5,0,5">
+                        <Button Content="Включить / остановить цех" Command="{Binding EquipmentCommand}" CommandParameter="Workshop"/>
+                        <TextBlock Text="Название новой линии" Style="{StaticResource ModuleLabel}"/>
+                        <TextBox Width="145" Text="{Binding LineName, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"/>
+                        <Button Content="Добавить линию" Command="{Binding EquipmentCommand}" CommandParameter="AddLine"/>
+                    </WrapPanel>
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.25*"/></Grid.ColumnDefinitions>
+                        <DockPanel Margin="0,0,10,0">
+                            <WrapPanel DockPanel.Dock="Bottom">
+                                <Button Content="Включить / остановить линию" Command="{Binding EquipmentCommand}" CommandParameter="Line"/>
+                            </WrapPanel>
+                            <DataGrid ItemsSource="{Binding Lines}" SelectedValuePath="Id" SelectedValue="{Binding LineId, Mode=TwoWay}"
+                                      AutomationProperties.Name="Линии выбранного цеха">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Линия" Width="*" Binding="{Binding Name}"/>
+                                    <DataGridCheckBoxColumn Header="Включена" Width="80" Binding="{Binding Enabled}"/>
+                                    <DataGridTextColumn Header="Машин" Width="62" Binding="{Binding Machines}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <DockPanel Grid.Column="1">
+                            <WrapPanel DockPanel.Dock="Bottom">
+                                <Button Content="Добавить машину" Command="{Binding EquipmentCommand}" CommandParameter="AddMachine"/>
+                                <Button Content="Включить / остановить машину" Command="{Binding EquipmentCommand}" CommandParameter="Machine"/>
+                            </WrapPanel>
+                            <DataGrid ItemsSource="{Binding Machines}" SelectedValuePath="Id" SelectedValue="{Binding MachineId, Mode=TwoWay}"
+                                      AutomationProperties.Name="Оборудование выбранной линии">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Машина" Width="*" Binding="{Binding Name}"/>
+                                    <DataGridCheckBoxColumn Header="Включена" Width="80" Binding="{Binding Enabled}"/>
+                                    <DataGridCheckBoxColumn Header="Доступна" Width="75" Binding="{Binding Available}"/>
+                                    <DataGridTextColumn Header="Труд в мин." Width="86" Binding="{Binding Rate}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Склад">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <WrapPanel Margin="0,0,0,6">
+                        <TextBlock Text="Материал" Style="{StaticResource ModuleLabel}"/>
+                        <ComboBox Width="190" ItemsSource="{Binding MaterialChoices}" DisplayMemberPath="Name" SelectedValuePath="Kind"
+                                  SelectedValue="{Binding Material, Mode=TwoWay}"/>
+                        <TextBlock Text="Количество" Style="{StaticResource ModuleLabel}"/>
+                        <TextBox Width="70" Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" MaxLength="9"/>
+                        <Button Content="Упрощённая поставка сырья" Command="{Binding WarehouseCommand}" CommandParameter="Supply"/>
+                        <Button Content="Выдать со склада" Command="{Binding WarehouseCommand}" CommandParameter="Withdraw"/>
+                    </WrapPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Stock}" AutomationProperties.Name="Остатки склада">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Материал" Width="*" Binding="{Binding Material}"/>
+                            <DataGridTextColumn Header="Ед." Width="60" Binding="{Binding Unit}"/>
+                            <DataGridTextColumn Header="Свободно" Width="105" Binding="{Binding Free}"/>
+                            <DataGridTextColumn Header="В резерве" Width="105" Binding="{Binding Reserved}"/>
+                            <DataGridTextColumn Header="Занято / ёмкость категории" Width="200" Binding="{Binding Capacity}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DataGrid Grid.Row="2" Margin="0,10,0,0" ItemsSource="{Binding Lots}" AutomationProperties.Name="Складские партии">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Партия материала" Width="*" Binding="{Binding Material}"/>
+                            <DataGridTextColumn Header="Поступление" Width="130" Binding="{Binding Received}"/>
+                            <DataGridTextColumn Header="Количество" Width="95" Binding="{Binding Quantity}"/>
+                            <DataGridTextColumn Header="Резерв" Width="90" Binding="{Binding Reserved}"/>
+                            <DataGridTextColumn Header="Ед." Width="60" Binding="{Binding Unit}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Заказы">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,6">
+                        <TextBlock Text="Технологическая карта" Style="{StaticResource ModuleLabel}"/>
+                        <ComboBox ItemsSource="{Binding Recipes}" DisplayMemberPath="Label" SelectedValuePath="Code"
+                                  SelectedValue="{Binding RecipeCode, Mode=TwoWay}"/>
+                        <WrapPanel>
+                            <TextBlock Text="Партий" Style="{StaticResource ModuleLabel}"/>
+                            <TextBox Width="55" Text="{Binding UnitCountText, UpdateSourceTrigger=PropertyChanged}" MaxLength="3"/>
+                            <TextBlock Text="Приоритет 0–9" Style="{StaticResource ModuleLabel}"/>
+                            <TextBox Width="40" Text="{Binding PriorityText, UpdateSourceTrigger=PropertyChanged}" MaxLength="1"/>
+                            <Button Content="Создать заказ" Command="{Binding OrderCommand}" CommandParameter="Create"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Orders}" SelectedValuePath="Id"
+                              SelectedValue="{Binding OrderId, Mode=TwoWay}" AutomationProperties.Name="Очередь заказов">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Карта" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Операция" Width="*" Binding="{Binding Stage}"/>
+                            <DataGridTextColumn Header="Партий" Width="65" Binding="{Binding Units}"/>
+                            <DataGridTextColumn Header="Приоритет" Width="75" Binding="{Binding Priority}"/>
+                            <DataGridTextColumn Header="Статус" Width="1.6*" Binding="{Binding StatusLabel}"/>
+                            <DataGridTextColumn Header="Выпуск партии" Width="*" Binding="{Binding Output}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                        <WrapPanel>
+                            <TextBlock Text="{Binding CurrentOrder.Work}" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock Text="{Binding CurrentOrder.StatusLabel}" Margin="6,3,0,3" TextWrapping="Wrap"/>
+                        </WrapPanel>
+                        <ProgressBar Height="7" Margin="0,2,0,4" Maximum="100"
+                                     Value="{Binding CurrentOrder.Progress, Mode=OneWay, FallbackValue=0, TargetNullValue=0}"
+                                     Foreground="{StaticResource ModuleAccent}" AutomationProperties.Name="Прогресс заказа"/>
+                        <WrapPanel>
+                            <Button Content="Запустить" Command="{Binding OrderCommand}" CommandParameter="Start"/>
+                            <Button Content="Приостановить" Command="{Binding OrderCommand}" CommandParameter="Pause"/>
+                            <Button Content="Возобновить" Command="{Binding OrderCommand}" CommandParameter="Resume"/>
+                            <Button Content="Отменить заказ" Command="{Binding OrderCommand}" CommandParameter="Cancel"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Выпуск и история">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <TextBlock Text="{Binding ProductionSummary}" Style="{StaticResource ModuleLabel}"/>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Products}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Материал или изделие" Width="*" Binding="{Binding Material}"/>
+                            <DataGridTextColumn Header="Ед." Width="65" Binding="{Binding Unit}"/>
+                            <DataGridTextColumn Header="Выпущено" Width="130" Binding="{Binding Produced}"/>
+                            <DataGridTextColumn Header="Израсходовано" Width="130" Binding="{Binding Consumed}"/>
+                            <DataGridTextColumn Header="Потери" Width="100" Binding="{Binding Lost}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DataGrid Grid.Row="2" Margin="0,10,0,0" ItemsSource="{Binding History}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Дата" Width="115" Binding="{Binding Date}"/>
+                            <DataGridTextColumn Header="Производственное событие" Width="*" Binding="{Binding Message}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
