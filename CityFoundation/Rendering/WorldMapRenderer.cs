@@ -42,9 +42,21 @@ public class WorldMapRenderer : IDisposable
     public bool FocusHill()
     { if (meshScene == null) return false; meshScene.FocusHill(ViewportInsets); return true; }
     private Action<RoadCell>? mapAction;
+    public bool GroundPlacement { get; private set; }
+    public RoadCell? PickMapActionCell(Point screen) => GroundPlacement ? PickConstructionCell(screen)
+        : PickBuildingCell(screen) ?? PickConstructionCell(screen);
     private Point dragStart;
     private bool hasDragged;
     public event Action<Guid>? ResidentSelected;
+    public event Action<Guid>? BuildingSelected;
+    private readonly BuildingSelectionCycle buildingCycle = new();
+    private RoadCell? PickBuildingCell(Point screen)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+            return buildingCycle.Next(screen, meshScene?.PickBuildings(screen) ?? cityLayer?.PickBuildings(ViewToGround(screen)) ?? Array.Empty<RoadCell>());
+        buildingCycle.Reset();
+        return meshScene?.PickBuilding(screen) ?? cityLayer?.PickBuilding(ViewToGround(screen));
+    }
     public event Action<NotificationLevel, string, string>? FeedbackRequested;
     private bool endpointOutside;
     private bool ctrlPanning;
@@ -118,6 +130,7 @@ public class WorldMapRenderer : IDisposable
     public void ClearPaintBrush()
     {
         mapAction = null;
+        GroundPlacement = false;
         roadLayer?.SetHover(null, ConstructionGrid.CellSize * CellPixelSize);
         meshScene?.SetHover(null, false);
         isToolActive = false;
@@ -131,8 +144,8 @@ public class WorldMapRenderer : IDisposable
         UpdateLod();
     }
 
-    public void SetMapTool(Action<RoadCell> action)
-    { ClearPaintBrush(); mapAction = action; Mouse.OverrideCursor = Cursors.Cross; UpdateLod(); }
+    public void SetMapTool(Action<RoadCell> action, bool groundPlacement = false)
+    { ClearPaintBrush(); mapAction = action; GroundPlacement = groundPlacement; Mouse.OverrideCursor = Cursors.Cross; UpdateLod(); }
 
     public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route)
     { if (meshScene != null) meshScene.RefreshCity(selected, route); else { cityLayer?.Refresh(selected, route); natureLayer?.RefreshObstacles(); } }
@@ -232,6 +245,7 @@ public class WorldMapRenderer : IDisposable
 
     public async Task SetWorldAsync(World world)
     {
+        buildingCycle.Reset();
         ClearPaintBrush();
         currentWorld = world;
         construction = new RoadConstructionService(world);
@@ -420,6 +434,9 @@ public class WorldMapRenderer : IDisposable
     // LOD сеток
     private void UpdateLod()
     {
+        bool transparent = GroundPlacement || isToolActive && !isErasing;
+        meshScene?.SetBuildingsTransparent(transparent);
+        cityLayer?.SetBuildingsTransparent(transparent);
         if (meshScene != null) { meshScene.SetGrid(ShowGrid && meshScene.Zoom >= 3 && (isToolActive || mapAction != null)); return; }
         double zoom = scale.ScaleX;
 
@@ -462,9 +479,7 @@ public class WorldMapRenderer : IDisposable
         if (mapAction != null && e.ChangedButton == MouseButton.Left)
         {
             var screenPosition = e.GetPosition(viewport);
-            var building = meshScene?.PickBuilding(screenPosition) ?? cityLayer?.PickBuilding(ViewToGround(screenPosition));
-            if (building is { } pickedBuilding) mapAction(pickedBuilding);
-            else if (ScreenToCell(screenPosition) is { } cell) mapAction(ToRoadCell(cell));
+            if (PickMapActionCell(screenPosition) is { } cell) mapAction(cell);
             else Feedback(NotificationLevel.Error, "Действие на карте", meshScene?.IsUpdating == true
                 ? "Участок рельефа ещё готовится после изменения камеры. Подождите завершения отрисовки."
                 : "Клик находится за пределами карты. Выберите клетку внутри мира.");
@@ -536,9 +551,17 @@ public class WorldMapRenderer : IDisposable
             if (!hasDragged) Feedback(NotificationLevel.Information, "Панорамирование карты", "С зажатым Ctrl левая кнопка перемещает карту. Для строительства отпустите Ctrl и протяните дорогу с зажатой ЛКМ.");
             return;
         }
-        if (!hasDragged && mapAction == null && !isToolActive && currentWorld != null && ScreenToCell(e.GetPosition(viewport)) is { } raw)
+        if (!hasDragged && mapAction == null && !isToolActive && currentWorld != null)
         {
             var ground = ViewToGround(e.GetPosition(viewport));
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+            {
+                var cell = PickBuildingCell(e.GetPosition(viewport));
+                var home = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == cell && b.Kind == BuildingKind.Home);
+                if (home != null) BuildingSelected?.Invoke(home.Id);
+                return;
+            }
+            buildingCycle.Reset();
             if ((meshScene?.PickResident(e.GetPosition(viewport)) ?? cityLayer?.PickResident(ground)) is { } picked) { ResidentSelected?.Invoke(picked); return; }
             double x = ground.X / (ConstructionGrid.CellSize * CellPixelSize);
             double y = ground.Y / (ConstructionGrid.CellSize * CellPixelSize);
@@ -546,8 +569,10 @@ public class WorldMapRenderer : IDisposable
             var resident = currentWorld.City.Residents.Where(r => meshScene == null && r.IsAlive)
                 .OrderBy(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2))
                 .FirstOrDefault(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2) <= radius * radius);
-            var pickedCell = meshScene?.PickBuilding(e.GetPosition(viewport)) ?? cityLayer?.PickBuilding(ground) ?? ToRoadCell(raw);
+            var pickedCell = meshScene?.PickBuilding(e.GetPosition(viewport)) ?? cityLayer?.PickBuilding(ground) ??
+                (ScreenToCell(e.GetPosition(viewport)) is { } raw ? ToRoadCell(raw) : (RoadCell?)null);
             var building = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == pickedCell);
+            if (building?.Kind == BuildingKind.Home) { BuildingSelected?.Invoke(building.Id); return; }
             resident ??= currentWorld.City.Residents.FirstOrDefault(r => r.IsAlive && building != null && r.CurrentBuildingId == building.Id);
             if (resident != null) ResidentSelected?.Invoke(resident.Id);
             else Feedback(NotificationLevel.Information, "Ничего не выбрано", building != null

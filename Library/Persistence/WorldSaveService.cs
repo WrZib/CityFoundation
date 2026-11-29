@@ -12,7 +12,7 @@ namespace Library.Persistence;
 public sealed class WorldSaveService
 {
     private const int Magic = 0x43495459;
-    private const int Version = 2;
+    private const int Version = 3;
     private const int CellBytes = 7;
 
     public void Save(World world, string path)

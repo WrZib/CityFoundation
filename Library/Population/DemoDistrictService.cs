@@ -30,7 +30,7 @@ public sealed class DemoDistrictService
         var homes = new[] { candidates[0], candidates[candidates.Count / 8], candidates[candidates.Count / 4] }.Distinct().ToList();
         foreach (var candidate in candidates)
             if (homes.Count < 3 && !homes.Contains(candidate)) homes.Add(candidate);
-        foreach (var cell in homes) people.SettleFamily(world, builder.Place(world, cell, BuildingKind.Home).Id);
+        foreach (var cell in homes) people.SettleFamily(world, builder.PlaceHome(world, cell, HousingType.Detached, 1).Id);
         var other = candidates.Where(c => !homes.Contains(c)).ToList();
         var workplace = builder.Place(world, other[^1], BuildingKind.Workplace); workplace.RequiredEducation = EducationLevel.Secondary;
         var school = builder.Place(world, other[(other.Count - 1) / 2], BuildingKind.School);

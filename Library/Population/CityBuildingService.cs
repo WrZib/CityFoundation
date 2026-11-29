@@ -6,6 +6,15 @@ namespace Library.Population;
 
 public sealed class CityBuildingService
 {
+    public CityBuilding PlaceHome(World world, RoadCell cell, HousingType type, int floors)
+    {
+        var housing = new HousingDetails { Type = type, Floors = floors, BuiltOn = world.Clock.Now, LastWearUpdate = world.Clock.Now };
+        housing.Validate(world.Clock.Now);
+        var home = Place(world, cell, BuildingKind.Home);
+        home.Housing = housing;
+        home.Name = $"{housing.Title} {world.City.Buildings.Count}";
+        return home;
+    }
     public CityBuilding Place(World world, RoadCell cell, BuildingKind kind)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));

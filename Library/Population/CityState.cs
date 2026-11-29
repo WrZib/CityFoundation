@@ -21,7 +21,9 @@ public sealed class CityBuilding
     public BuildingKind Kind { get; set; }
     public RoadCell Cell { get; set; }
     public RoadCell Entrance { get; set; }
-    public int Capacity { get; set; }
+    private int capacity;
+    public int Capacity { get => Housing?.Capacity ?? capacity; set => capacity = value; }
+    public HousingDetails? Housing { get; set; }
     public EducationLevel RequiredEducation { get; set; }
     public EducationLevel AwardedEducation { get; set; }
     public int StudyDaysRequired { get; set; } = 180;
@@ -83,6 +85,7 @@ public sealed class Household
 {
     public Guid Id { get; set; }
     public Guid? HomeId { get; set; }
+    public int? ApartmentNumber { get; set; }
     public List<Guid> MemberIds { get; set; } = new();
     public Guid? MotherId { get; set; }
     public Guid? FatherId { get; set; }
@@ -111,6 +114,7 @@ public sealed class CityState
     public List<BusLine> BusLines { get; set; } = new();
     public DemographySettings Demography { get; set; } = new();
     public DateTime LastDemographyDate { get; set; } = Simulation.GameClock.Epoch;
+    public DateTime LastHousingWearDate { get; set; } = Simulation.GameClock.Epoch;
     public uint RandomState { get; set; } = 123456789;
     public int Births { get; set; }
     public int Deaths { get; set; }

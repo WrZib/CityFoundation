@@ -9,6 +9,12 @@ public sealed class PopulationService
     {
         var home = CityBuildingService.Find(world, homeId);
         if (home?.Kind != BuildingKind.Home) throw new InvalidOperationException("Выберите жилой дом.");
+        if (home.Housing is { } housing)
+        {
+            if (!housing.Habitable) throw new InvalidOperationException("Дом требует капитального ремонта.");
+            if (HousingService.Households(world, home.Id) >= housing.Apartments)
+                throw new InvalidOperationException("Все квартиры заняты. Для новой семьи нужна отдельная квартира.");
+        }
         int occupied = world.City.Households.Where(h => h.HomeId == homeId)
             .SelectMany(h => h.MemberIds).Count(id => world.City.Residents.Any(r => r.Id == id && r.IsAlive));
         if (occupied + 4 > home.Capacity) throw new InvalidOperationException($"Для семьи нужно четыре свободных места. В «{home.Name}» свободно {Math.Max(0, home.Capacity - occupied)} из {home.Capacity}. Постройте ещё один дом.");
@@ -16,6 +22,13 @@ public sealed class PopulationService
         var city = world.City;
         if (city.Residents.All(r => !r.IsAlive)) city.LastDemographyDate = world.Clock.Now.Date;
         var household = new Household { Id = city.NewId(), HomeId = homeId };
+        if (home.Housing != null)
+        {
+            var occupiedApartments = city.Households.Where(h => h.HomeId == homeId && h.ApartmentNumber != null &&
+                h.MemberIds.Any(id => city.Residents.Any(r => r.Id == id && r.IsAlive)))
+                .Select(h => h.ApartmentNumber!.Value).ToHashSet();
+            household.ApartmentNumber = Enumerable.Range(1, home.Housing.Apartments).First(number => !occupiedApartments.Contains(number));
+        }
         city.Households.Add(household);
         int number = city.Households.Count;
         var mother = Add(world, household, $"Анна {number}", Sex.Female, 28, home);

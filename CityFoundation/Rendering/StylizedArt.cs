@@ -7,7 +7,7 @@ namespace CityFoundation.Rendering;
 /// <summary>Small reusable vector sprites. New simulation modules only need a BuildingKind.</summary>
 public static class StylizedArt
 {
-    public static Drawing Building(BuildingKind kind, int variant, double unit)
+    public static Drawing Building(BuildingKind kind, int variant, double unit, HousingDetails? housing = null)
     {
         var drawing = new DrawingGroup();
         using (var dc = drawing.Open())
@@ -18,9 +18,10 @@ public static class StylizedArt
             var roof = kind switch { BuildingKind.Home => variant % 3 == 0 ? Color.FromRgb(137, 91, 76) : variant % 3 == 1 ? Color.FromRgb(102, 128, 120) : Color.FromRgb(164, 111, 79),
                 BuildingKind.Workplace => Color.FromRgb(104, 125, 126), BuildingKind.School => Color.FromRgb(134, 101, 81), _ => Color.FromRgb(109, 124, 146) };
             double height = kind == BuildingKind.Home ? .38 + (variant % 2) * .18 : kind == BuildingKind.Workplace ? .46 : .67;
+            if (housing != null) { height = .12 + housing.Floors * .30; wall = Shade(wall, 1 - housing.AppearanceStage * .13); }
             Quad(dc, Brush(66, 75, 63, 44), new(-.23, -.15), new(.53, -.15), new(.53, .55), new(-.23, .55));
             Box(dc, -.34, -.34, .34, .34, height, wall, roof);
-            if (kind == BuildingKind.Home)
+            if (kind == BuildingKind.Home && (housing == null || housing.Type == HousingType.Detached))
             {
                 Point a = P(-.38, -.38, height), b = P(.38, -.38, height), c = P(.38, .38, height), d = P(-.38, .38, height);
                 Point r1 = P(-.38, 0, height + .24), r2 = P(.38, 0, height + .24);
@@ -35,13 +36,20 @@ public static class StylizedArt
             }
             else
                 Box(dc, -.11, -.11, .11, .11, height + .17, Shade(wall, 1.06), roof, height);
-            for (int floor = 0; floor < (height > .5 ? 2 : 1); floor++)
+            for (int floor = 0; floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
             for (int i = 0; i < 3; i++)
             {
-                double at = -.25 + i * .19, z = .13 + floor * .24;
+                double at = -.25 + i * .19, z = .13 + floor * (housing != null ? .30 : .24);
                 Polygon(dc, Brush(93, 128, 132), P(at, .345, z), P(at + .09, .345, z), P(at + .09, .345, z + .12), P(at, .345, z + .12));
                 Polygon(dc, Brush(72, 104, 111), P(.345, at, z), P(.345, at + .09, z), P(.345, at + .09, z + .12), P(.345, at, z + .12));
             }
+            if (housing?.Type == HousingType.HighRise)
+                for (int floor = 1; floor < housing.Floors; floor++)
+                    Box(dc, -.2, .34, .2, .43, floor * .3 + .10, roof, wall, floor * .3 + .06);
+            if (housing is { AppearanceStage: > 0 })
+                for (int i = 0; i < housing.AppearanceStage * 3; i++)
+                    Polygon(dc, Brush(105, 98, 85), P(-.3 + i * .09, .346, .04),
+                        P(-.27 + i * .09, .346, .04), P(-.22 + i * .09, .346, .18));
             Polygon(dc, Brush(108, 94, 77), P(-.05, .35, 0), P(.05, .35, 0), P(.05, .35, .19), P(-.05, .35, .19));
             dc.Pop();
         }

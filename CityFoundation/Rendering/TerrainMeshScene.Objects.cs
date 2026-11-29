@@ -11,7 +11,14 @@ namespace CityFoundation.Rendering;
 
 public sealed partial class TerrainMeshScene
 {
-    private readonly Dictionary<(BuildingKind Kind, int Variant), Model3DGroup> buildingModels = new();
+    private readonly Dictionary<BuildingAppearanceKey, Model3DGroup> buildingModels = new();
+    private readonly Dictionary<BuildingAppearanceKey, Model3DGroup> transparentBuildingModels = new();
+    public bool BuildingsTransparent { get; private set; }
+    public void SetBuildingsTransparent(bool transparent)
+    {
+        if (BuildingsTransparent == transparent) return;
+        BuildingsTransparent = transparent; cityRevision = -1; RebuildBuildings();
+    }
     private readonly Dictionary<(bool Person, bool Bus, bool Blocked), Model3DGroup> actorModels = new();
     private readonly Dictionary<Guid, ActorNode> actors = new();
     private readonly List<(RoadCell Cell, Rect3D Box)> buildingBoxes = new();
@@ -102,26 +109,40 @@ public sealed partial class TerrainMeshScene
         var group = new Model3DGroup(); var foundations = new MeshPrimitives(); buildingBoxes.Clear();
         foreach (var building in world.City.Buildings)
         {
-            double x = building.Cell.X + .5, z = building.Cell.Y + .5; if (!InView(x, z, 120)) continue;
+            double x = building.Cell.X + .5, z = building.Cell.Y + .5; if (!InView(x, z, 120 + (building.Housing?.Floors ?? 1) * .32 * Pixels)) continue;
             int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
             double low = double.PositiveInfinity, high = double.NegativeInfinity;
             foreach (double px in new[] { x - .34, x + .34 }) foreach (double py in new[] { z - .34, z + .34 })
                 { double h = SurfaceHeight(px, py); low = Math.Min(low, h); high = Math.Max(high, h); }
             double level = high + .008; foundations.Box(x - .35, z - .35, x + .35, z + .35, low - .02, level, Color.FromRgb(160, 151, 126), Color.FromRgb(187, 177, 147));
-            if (!buildingModels.TryGetValue((building.Kind, variant), out var model)) buildingModels[(building.Kind, variant)] = model = CreateBuilding(building.Kind, variant);
+            var key = BuildingAppearanceKey.From(building, variant);
+            if (!buildingModels.TryGetValue(key, out var model)) buildingModels[key] = model = CreateBuilding(building.Kind, variant, building.Housing);
+            if (BuildingsTransparent)
+            {
+                if (!transparentBuildingModels.TryGetValue(key, out var transparent))
+                    transparentBuildingModels[key] = transparent = BuildingMaterials.Transparent(model);
+                model = transparent;
+            }
             var instance = new Model3DGroup { Transform = new TranslateTransform3D(x, level, z) }; instance.Children.Add(model); instance.Freeze(); group.Children.Add(instance);
             var bounds = instance.Bounds; bounds.Union(new Rect3D(x - .35, low, z - .35, .7, level - low + .001, .7));
             buildingBoxes.Add((building.Cell, bounds));
         }
-        group.Children.Add(foundations.Finish()); group.Freeze(); buildingVisual.Content = group;
+        var foundationModel = foundations.Finish();
+        group.Children.Add(BuildingsTransparent ? BuildingMaterials.Transparent(foundationModel) : foundationModel);
+        group.Freeze(); buildingVisual.Content = group;
     }
-    private static Model3DGroup CreateBuilding(BuildingKind kind, int variant)
+    private static Model3DGroup CreateBuilding(BuildingKind kind, int variant, HousingDetails? housing = null)
     {
         var b = new MeshPrimitives(); var wall = kind == BuildingKind.Workplace ? Color.FromRgb(180, 178, 158) : Color.FromRgb(226, 211, 173);
         var roof = kind == BuildingKind.Home ? variant % 3 == 0 ? Color.FromRgb(141, 94, 77) : variant % 3 == 1 ? Color.FromRgb(108, 132, 121) : Color.FromRgb(165, 113, 83) : Color.FromRgb(113, 129, 137);
         double h = kind == BuildingKind.Home ? .38 + variant % 2 * .18 : kind == BuildingKind.Workplace ? .45 : .67;
+        if (housing != null)
+        {
+            h = .12 + housing.Floors * .30;
+            wall = MeshPrimitives.Shade(wall, 1 - housing.AppearanceStage * .13);
+        }
         b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
-        if (kind == BuildingKind.Home)
+        if (kind == BuildingKind.Home && (housing == null || housing.Type == HousingType.Detached))
         {
             b.Quad(new(-.38, h, -.38), new(.38, h, -.38), new(.38, h + .24, 0), new(-.38, h + .24, 0), roof);
             b.Quad(new(-.38, h + .24, 0), new(.38, h + .24, 0), new(.38, h, .38), new(-.38, h, .38), MeshPrimitives.Shade(roof, .77));
@@ -130,14 +151,21 @@ public sealed partial class TerrainMeshScene
             b.Box(-.16, -.06, -.07, .04, h, h + .28, wall, roof);
         }
         else if (kind == BuildingKind.Workplace) b.Box(.08, .05, .23, .2, h, h + .3, wall, roof);
-        else b.Box(-.11, -.11, .11, .11, h, h + .17, wall, roof);
+        else b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
         var window = Color.FromRgb(83, 119, 129);
-        for (int floor = 0; floor < (h > .5 ? 2 : 1); floor++) for (int i = 0; i < 3; i++)
+        for (int floor = 0; floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
             {
-                double at = -.25 + i * .19, y = .13 + floor * .24;
+                double at = -.25 + i * .19, y = .13 + floor * (housing != null ? .30 : .24);
                 b.Quad(new(at, y, .341), new(at + .09, y, .341), new(at + .09, y + .12, .341), new(at, y + .12, .341), window);
                 b.Quad(new(.341, y, at), new(.341, y, at + .09), new(.341, y + .12, at + .09), new(.341, y + .12, at), window);
             }
+        if (housing?.Type == HousingType.HighRise)
+            for (int floor = 1; floor < housing.Floors; floor++)
+                b.Box(-.2, .34, .2, .43, floor * .3 + .06, floor * .3 + .10, roof, wall);
+        if (housing is { AppearanceStage: > 0 })
+            for (int i = 0; i < housing.AppearanceStage * 3; i++)
+                b.Quad(new(-.3 + i * .09, .04, .343), new(-.27 + i * .09, .04, .343),
+                    new(-.22 + i * .09, .18, .343), new(-.25 + i * .09, .18, .343), Color.FromRgb(105, 98, 85));
         b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
         return b.Finish();
     }
@@ -245,6 +273,14 @@ public sealed partial class TerrainMeshScene
         var ray = Ray(screen); double nearest = PickGround(screen) is { } ground ? (ground - ray.Origin).Length + .02 : double.PositiveInfinity; RoadCell? result = null;
         foreach (var item in buildingBoxes) if (MeshPrimitives.RayBox(ray.Origin, ray.Direction, item.Box) is { } t && t < nearest) { nearest = t; result = item.Cell; }
         return result;
+    }
+    public IReadOnlyList<RoadCell> PickBuildings(Point screen)
+    {
+        var ray = Ray(screen);
+        double groundDistance = PickGround(screen) is { } ground ? (ground - ray.Origin).Length + .02 : double.PositiveInfinity;
+        return buildingBoxes.Select(item => (item.Cell, Distance: MeshPrimitives.RayBox(ray.Origin, ray.Direction, item.Box)))
+            .Where(item => item.Distance is { } distance && distance <= groundDistance)
+            .OrderBy(item => item.Distance).Select(item => item.Cell).Distinct().ToArray();
     }
     public Guid? PickResident(Point screen)
     {
