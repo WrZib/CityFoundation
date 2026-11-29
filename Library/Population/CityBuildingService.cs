@@ -1,0 +1,68 @@
+using Library.Construction;
+using Library.Integration;
+using Library.Models;
+
+namespace Library.Population;
+
+public sealed class CityBuildingService
+{
+    public CityBuilding Place(World world, RoadCell cell, BuildingKind kind)
+    {
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        var terrainFailure = new RoadConstructionService(world).CheckTerrain(cell);
+        if (terrainFailure != null) throw new InvalidOperationException(terrainFailure.Message);
+        if (world.RoadNetwork.Roads.ContainsKey(cell)) throw new InvalidOperationException("Клетка занята дорогой. Здание нужно поставить в свободной клетке сбоку от дороги.");
+        var existing = world.City.Buildings.FirstOrDefault(b => b.Cell == cell);
+        if (existing != null) throw new InvalidOperationException($"Здесь уже находится «{existing.Name}». Выберите другую клетку или снесите это здание.");
+        RoadCell? entrance = RoadNetwork.AdjacentCells(cell).Where(world.RoadNetwork.Roads.ContainsKey)
+            .Select(c => (RoadCell?)c).FirstOrDefault();
+        if (entrance is null) throw new InvalidOperationException("Рядом со зданием нет дороги.");
+        var building = new CityBuilding
+        {
+            Id = world.City.NewId(), Kind = kind, Cell = cell, Entrance = entrance.Value,
+            Name = $"{Title(kind)} {world.City.Buildings.Count + 1}",
+            Capacity = kind == BuildingKind.Home ? 8 : kind == BuildingKind.Workplace ? 20 : 30,
+            RequiredEducation = kind is BuildingKind.College or BuildingKind.University ? EducationLevel.Secondary : EducationLevel.None,
+            AwardedEducation = kind switch { BuildingKind.School => EducationLevel.Secondary,
+                BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
+            StudyDaysRequired = kind switch { BuildingKind.College => 360, BuildingKind.University => 720, _ => 180 }
+        };
+        world.City.Buildings.Add(building); world.City.Revision++;
+        world.City.Log(world.Clock.Now, $"Построено: {building.Name}.");
+        return building;
+    }
+
+    public void Remove(World world, Guid id)
+    {
+        var building = world.City.Buildings.SingleOrDefault(b => b.Id == id);
+        if (building is null) return;
+        world.City.Buildings.Remove(building);
+        foreach (var household in world.City.Households.Where(h => h.HomeId == id)) household.HomeId = null;
+        foreach (var resident in world.City.Residents)
+        {
+            if (resident.CurrentBuildingId == id) resident.CurrentBuildingId = null;
+            if (resident.Employment?.WorkplaceId == id) resident.Employment = null;
+            if (resident.Education.SchoolId == id) resident.Education.SchoolId = null;
+        }
+        world.City.Revision++;
+        world.City.Log(world.Clock.Now, $"Снесено: {building.Name}.");
+    }
+
+    public static string Title(BuildingKind kind) => kind switch
+    {
+        BuildingKind.Home => "Дом", BuildingKind.Workplace => "Предприятие", BuildingKind.School => "Школа",
+        BuildingKind.College => "Колледж", BuildingKind.University => "Университет", _ => "Здание"
+    };
+
+    public static CityBuilding? Find(World world, Guid? id)
+    {
+        if (id is null) return null;
+        var own = world.City.Buildings.FirstOrDefault(b => b.Id == id);
+        if (own != null) return own;
+        var site = world.ActivitySites.GetSites(world).FirstOrDefault(s => s.Id == id);
+        if (site is null) return null;
+        return new CityBuilding { Id = site.Id, Name = site.Name, Entrance = site.Entrance, Cell = site.Entrance,
+            Capacity = site.Capacity, Kind = site.Kind switch { ActivitySiteKind.Home => BuildingKind.Home,
+                ActivitySiteKind.Work => BuildingKind.Workplace, _ => BuildingKind.School }, AwardedEducation = EducationLevel.Secondary };
+    }
+}

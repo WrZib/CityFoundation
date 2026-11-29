@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using Library.Models;
 
@@ -17,7 +17,6 @@ public class WorldGenerator
 
         World world = new(seed, width, height);
 
-        TerrainGenerator terrainGenerator = new(seed);
         BiomeGenerator biomeGenerator = new();
 
         int worldWidth = world.TotalCellWidth;
@@ -34,60 +33,14 @@ public class WorldGenerator
             }
         }
 
-        ChunkCell[,] cells = new ChunkCell[worldWidth, worldHeight];
-
-        Parallel.For(0, worldWidth, x =>
-        {
-            for (int y = 0; y < worldHeight; y++)
-            {
-                cells[x, y] = GenerateCell(
-                    terrainGenerator,
-                    biomeGenerator,
-                    x,
-                    y);
-            }
-        });
-
-        Parallel.For(0, worldWidth, x =>
-        {
-            int leftX = Math.Max(0, x - 1);
-            int rightX = Math.Min(worldWidth - 1, x + 1);
-
-            for (int y = 0; y < worldHeight; y++)
-            {
-                int topY = Math.Max(0, y - 1);
-                int bottomY = Math.Min(worldHeight - 1, y + 1);
-
-                ChunkCell cell = cells[x, y];
-
-                double dx =
-                    (cells[rightX, y].Height - cells[leftX, y].Height) /
-                    Math.Max(1, rightX - leftX);
-
-                double dy =
-                    (cells[x, bottomY].Height - cells[x, topY].Height) /
-                    Math.Max(1, bottomY - topY);
-
-                double slopeRadians = Math.Atan(
-                    Math.Sqrt(dx * dx + dy * dy) / cellSizeMeters);
-
-                cell.Slope = (float)(
-                    slopeRadians * 180.0 / Math.PI);
-
-                cell.IsBuildable =
-                    cell.Terrain != TerrainType.Water &&
-                    cell.Terrain != TerrainType.Mountains &&
-                    cell.Slope <= 8;
-
-                cells[x, y] = cell;
-            }
-        });
+        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = 4 };
+        var surface = new TerrainSurface(seed, worldWidth, worldHeight, cellSizeMeters);
 
         int chunksWide = width * WorldTile.ChunkCount;
         int chunksHigh = height * WorldTile.ChunkCount;
         int totalChunks = chunksWide * chunksHigh;
 
-        Parallel.For(0, totalChunks, index =>
+        Parallel.For(0, totalChunks, parallelOptions, index =>
         {
             int globalChunkX = index / chunksHigh;
             int globalChunkY = index % chunksHigh;
@@ -107,7 +60,7 @@ public class WorldGenerator
             {
                 for (int y = 0; y < WorldChunk.Size; y++)
                 {
-                    chunk.Cells[x, y] = cells[startX + x, startY + y];
+                    chunk.Cells[x, y] = GenerateCell(surface.Sample(startX + x, startY + y), biomeGenerator);
                 }
             }
 
@@ -117,16 +70,16 @@ public class WorldGenerator
 
         new ResourceGenerator(seed).Generate(world);
 
+        new HighwayGenerator().Generate(world, seed);
+
         return world;
     }
 
     private static ChunkCell GenerateCell(
-        TerrainGenerator generator,
-        BiomeGenerator biomeGenerator,
-        int x,
-        int y)
+        TerrainSurfaceSample surface,
+        BiomeGenerator biomeGenerator)
     {
-        TerrainNoiseSample sample = generator.Sample(x, y);
+        TerrainNoiseSample sample = surface.Noise;
 
         bool isLake =
             sample.Elevation < 0.62 &&
@@ -146,9 +99,8 @@ public class WorldGenerator
             sample.Moisture,
             false);
 
-        float height = generator.GetHeightMeters(
-            sample.Elevation);
-
-        return new ChunkCell(height, terrain);
+        var cell = new ChunkCell(surface.HeightMeters, terrain, surface.SlopeDegrees);
+        cell.IsBuildable = terrain != TerrainType.Water && terrain != TerrainType.Mountains && cell.Slope <= 8;
+        return cell;
     }
 }

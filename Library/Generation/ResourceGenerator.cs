@@ -36,7 +36,7 @@ public sealed class ResourceGenerator
 
         if (waterArea > 0)
         {
-            double waterAmount = waterArea * 5000;
+            double waterAmount = waterArea * 5000.0;
             world.ResourceDeposits.Add(new ResourceDeposit
             {
                 Id = id++, Type = ResourceType.Water, CenterX = width / 2,

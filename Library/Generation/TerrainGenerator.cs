@@ -21,10 +21,10 @@ public class TerrainGenerator
         lakeDetailNoise = new PerlinNoise(seed + 5);
     }
 
-    public TerrainNoiseSample Sample(int x, int y)
+    public TerrainNoiseSample Sample(double x, double y)
     {
-        x /= 5;
-        y /= 5;
+        x /= TerrainSurface.SampleSpacing;
+        y /= TerrainSurface.SampleSpacing;
 
         double continental = continentalNoise.FractalNoise(
             x * 0.0018, y * 0.0018, 4, 0.5, 2.0);
@@ -73,10 +73,13 @@ public class TerrainGenerator
         if (elevation < 0.25)
             return (float)(-5 - (0.25 - elevation) * 150);
 
-        double normalized = Math.Clamp(
-            (elevation - 0.25) / 0.75, 0, 1);
-
-        return (float)(normalized * 3000);
+        // Keep the city lowlands gentle. The previous 0..3000 m linear ramp made even
+        // the Plains biome steep; reserve the large elevation gain for hills and mountains.
+        if (elevation < 0.63)
+            return (float)((elevation - 0.25) / (0.63 - 0.25) * 250);
+        if (elevation < 0.72)
+            return (float)(250 + (elevation - 0.63) / (0.72 - 0.63) * 650);
+        return (float)(900 + Math.Clamp((elevation - 0.72) / (1 - 0.72), 0, 1) * 2100);
     }
 
     public static double SmoothStep(double min, double max, double value)

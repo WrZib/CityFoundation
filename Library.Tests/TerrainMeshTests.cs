@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+using CityFoundation.Rendering;
+using Library.Models;
+using Library.Generation;
+using Library.Population;
+using Library.Terrain;
+using Library.Transport;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Library.Tests;
+
+public class TerrainMeshTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void PlanarTerrainUsesFewFacesAndKeepsSharedBoundaries()
+    {
+        var world = TestWorld.Create();
+        for (int x = 0; x < 384; x++) for (int y = 0; y < 256; y++) TestWorld.SetCell(world, x, y, new(30 + x * .0625f + y * .03125f, TerrainType.Plains, 4, true));
+        var field = new TerrainHeightField(world); var a = TerrainMeshBuilder.Build(field, 0, 0, 1); var b = TerrainMeshBuilder.Build(field, 1, 0, 1);
+        Assert.True(a.Faces.Count < 1000); Assert.InRange(a.MaximumError, 0, 1);
+        for (int y = 0; y <= 128; y++) Assert.Equal(a.HeightAt(128, y), b.HeightAt(128, y), 7);
+        Assert.Equal(30, world.GetCell(0, 0)!.Value.Height);
+    }
+    [Fact]
+    public void HillRefinesAndKeepsItsPeakInsteadOfPaintingRandomTriangles()
+    {
+        var world = HillWorld(); var field = new TerrainHeightField(world);
+        var flat = TerrainMeshBuilder.Build(field, 0, 0, .7); var hill = TerrainMeshBuilder.Build(field, 3, 3, .7);
+        Assert.True(hill.Faces.Count > flat.Faces.Count);
+        Assert.InRange(hill.MaximumHeight, 89, 91); Assert.InRange(hill.MaximumError, 0, 1.5);
+        Assert.InRange(hill.HeightAt(448, 448), 89, 91);
+        Assert.True(hill.HeightAt(448, 448) - hill.HeightAt(384, 384) > 20);
+    }
+    [Fact]
+    public void WaterHasHorizontalLevelSeparateFromDepthAndDoesNotRewriteSnapshot()
+    {
+        var world = TestWorld.Create();
+        for (int x = 100; x <= 180; x++) for (int y = 100; y <= 180; y++) TestWorld.SetCell(world, x, y, new(-3 - (x - 100) * .05f, TerrainType.Water));
+        var before = world.GetCell(140, 140)!.Value; var field = new TerrainHeightField(world);
+        Assert.Equal(field.WaterLevel(110, 110), field.WaterLevel(170, 170));
+        Assert.InRange(field.WaterLevel(140, 140), 9, 10);
+        Assert.True(field.GroundHeight(140, 140) < field.WaterLevel(140, 140));
+        Assert.Equal(before, world.GetCell(140, 140)!.Value);
+    }
+    [Fact]
+    public void MeshSceneRendersHillDrapesRoadsAndPicksActualSurfaceWithoutOpeningWindows()
+    {
+        OnSta(() =>
+        {
+            var world = HillWorld();
+            for (int x = 63; x <= 106; x++) world.Roads.Add(new(new(x, 87), RoadType.Ordinary, RoadDirection.TwoWay)); world.RebuildRoadNetwork();
+            var builder = new CityBuildingService(); var home = builder.Place(world, new(85, 88), BuildingKind.Home);
+            builder.Place(world, new(97, 88), BuildingKind.Workplace); builder.Place(world, new(76, 86), BuildingKind.School);
+            new PopulationService().SettleFamily(world, home.Id);
+            int index = 0; foreach (var person in world.City.Residents) { person.Activity = ResidentActivity.Walking; person.Position = new(85 + index++ * .6, 87.5); }
+            world.City.Vehicles.Add(new Vehicle { Id = Guid.NewGuid(), Kind = VehicleKind.Bus, Position = new(92.5, 87.5), HeadingX = 1 });
+            var viewport = new Canvas { Width = 1100, Height = 760, Background = new SolidColorBrush(Color.FromRgb(64, 85, 89)) }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(1100, 760)); viewport.Arrange(new Rect(0, 0, 1100, 760));
+            using var renderer = new WorldMapRenderer(viewport, content);
+            var errors = new List<string>(); renderer.FeedbackRequested += (_, _, reason) => errors.Add(reason);
+            var watch = Stopwatch.StartNew(); Complete(renderer.SetWorldAsync(world));
+            renderer.FocusPosition(new(88, 88), 11); Complete(renderer.WaitForTerrainAsync()); renderer.RefreshCity(null, null); viewport.UpdateLayout();
+            Assert.Empty(errors); Assert.NotNull(renderer.MeshScene); Assert.True(renderer.MeshScene.TerrainTriangles > 0);
+            foreach (var cell in new[] { new RoadCell(88, 88), new RoadCell(94, 94), new RoadCell(100, 95) })
+            {
+                var point = new Point((cell.X + .5) * 2.5, (cell.Y + .5) * 2.5); var screen = renderer.GroundToView(point);
+                Assert.Equal(cell, renderer.PickConstructionCell(screen));
+                Assert.InRange((renderer.ViewToGround(screen) - point).Length, 0, .0001);
+            }
+            var scene = renderer.MeshScene;
+            var anchorGround = new Point(94.5 * 2.5, 94.5 * 2.5); var anchorScreen = renderer.GroundToView(anchorGround);
+            scene.ZoomAt(anchorScreen, 1.15); Complete(renderer.WaitForTerrainAsync());
+            Assert.InRange((renderer.GroundToView(anchorGround) - anchorScreen).Length, 0, .0001);
+            scene.Pan(new Vector(30, 20)); Complete(renderer.WaitForTerrainAsync());
+            Assert.InRange((renderer.GroundToView(anchorGround) - anchorScreen - new Vector(30, 20)).Length, 0, .0001);
+            Assert.Equal(new RoadCell(94, 94), renderer.PickConstructionCell(renderer.GroundToView(anchorGround)));
+            var road = (ModelVisual3D)scene.View.Children[1]; int checkedVertices = 0;
+            foreach (var geometry in Geometries(road.Content)) foreach (var point in ((MeshGeometry3D)geometry.Geometry).Positions)
+                {
+                    double difference = point.Y - scene.SurfaceHeight(point.X, point.Z);
+                    Assert.InRange(difference, .0019, .0041); checkedVertices++;
+                }
+            Assert.True(checkedVertices > 100);
+            var image = new RenderTargetBitmap(1100, 760, 96, 96, PixelFormats.Pbgra32); image.Render(viewport);
+            Save(image, "terrain-hill-experiment.png");
+            var pixels = new byte[1100 * 760 * 4]; image.CopyPixels(pixels, 1100 * 4, 0);
+            Assert.True(pixels.Where((_, i) => i % 4 == 1).Distinct().Count() > 25, "Viewport3D rendered a blank image.");
+            output.WriteLine($"Scene: {scene.TerrainTriangles} visible ground/water triangles, terrain build {scene.LastBuildMilliseconds:F0} ms, total {watch.Elapsed.TotalSeconds:F2} s, source approximation max {scene.MaximumVisibleError:F2} m.");
+            var frameWatch = Stopwatch.StartNew(); long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) renderer.RefreshCity(null, null);
+            frameWatch.Stop(); allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            output.WriteLine($"Scene update: {frameWatch.Elapsed.TotalMilliseconds / 200:F3} ms/frame, {allocated / 200} bytes/frame.");
+            Assert.True(allocated / 200 < 100_000, "Static meshes are being rebuilt during regular simulation frames.");
+            Complete(renderer.SetTerrainMeshModeAsync(false)); Assert.Null(renderer.MeshScene); Assert.Equal(Visibility.Visible, content.Visibility);
+        });
+    }
+    [Fact]
+    public void GeneratedDefaultWorldUsesVisibleGeometryBudgetAndCanFocusAHill()
+    {
+        OnSta(() =>
+        {
+            var world = new WorldGenerator().Generate(12345);
+            var viewport = new Canvas { Width = 1280, Height = 800, Background = new SolidColorBrush(Color.FromRgb(64, 85, 89)) }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(1280, 800)); viewport.Arrange(new Rect(0, 0, 1280, 800));
+            using var renderer = new WorldMapRenderer(viewport, content); var errors = new List<string>(); renderer.FeedbackRequested += (_, _, reason) => errors.Add(reason);
+            var watch = Stopwatch.StartNew(); Complete(renderer.SetWorldAsync(world)); double initial = watch.Elapsed.TotalSeconds;
+            Assert.True(renderer.FocusHill()); Complete(renderer.WaitForTerrainAsync()); viewport.UpdateLayout();
+            Assert.Empty(errors); var scene = renderer.MeshScene!;
+            Assert.InRange(scene.TerrainTriangles, 100, 250_000);
+            Assert.InRange(scene.MaximumVisibleError, 0, 2);
+            var image = new RenderTargetBitmap(1280, 800, 96, 96, PixelFormats.Pbgra32); image.Render(viewport); Save(image, "generated-world-hill.png");
+            output.WriteLine($"5x5 world: initial scene {initial:F2} s; hill {scene.TerrainTriangles} visible triangles; hill rebuild {scene.LastBuildMilliseconds:F0} ms; approximation max {scene.MaximumVisibleError:F2} m.");
+            var log = Environment.GetEnvironmentVariable("CITY_MESH_PERFORMANCE_LOG");
+            if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, $"5x5: initial scene {initial:F2} s; hill {scene.TerrainTriangles} triangles; rebuild {scene.LastBuildMilliseconds:F0} ms; max error {scene.MaximumVisibleError:F2} m.\n");
+        });
+    }
+    private static World HillWorld()
+    {
+        var world = TestWorld.Create();
+        foreach (var chunk in world.Tiles[0, 0].Chunks) for (int x = 0; x < 64; x++) for (int y = 0; y < 64; y++)
+                {
+                    double px = chunk.X * 64 + x, py = chunk.Y * 64 + y;
+                    double radius = Math.Pow((px - 448) / 110, 2) + Math.Pow((py - 448) / 130, 2);
+                    double h = 25 + 65 * Math.Exp(-radius * 1.6);
+                    bool water = px > 600 + Math.Sin(py / 100) * 25;
+                    chunk.Cells[x, y] = water ? new(-8, TerrainType.Water) : new((float)h, py > 570 ? TerrainType.Forest : TerrainType.Plains, 5, true);
+                }
+        return world;
+    }
+    private static IEnumerable<GeometryModel3D> Geometries(Model3D model)
+    {
+        if (model is GeometryModel3D geometry) yield return geometry;
+        else if (model is Model3DGroup group) foreach (var item in group.Children) foreach (var child in Geometries(item)) yield return child;
+    }
+    private static void Complete(Task task)
+    {
+        if (task.IsCompleted) { task.GetAwaiter().GetResult(); return; }
+        var frame = new DispatcherFrame(); var dispatcher = Dispatcher.CurrentDispatcher; var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(55) };
+        timer.Tick += (_, _) => frame.Continue = false; timer.Start(); task.ContinueWith(_ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)));
+        Dispatcher.PushFrame(frame); timer.Stop(); Assert.True(task.IsCompleted, "Mesh scene operation timed out."); task.GetAwaiter().GetResult();
+    }
+    private static void Save(BitmapSource image, string name)
+    {
+        var directory = Environment.GetEnvironmentVariable("CITY_PREVIEW_DIR"); if (string.IsNullOrEmpty(directory)) return;
+        Directory.CreateDirectory(directory); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); using var file = File.Create(Path.Combine(directory, name)); encoder.Save(file);
+    }
+    private static void OnSta(Action action)
+    {
+        Exception? failure = null; var thread = new Thread(() => { try { action(); } catch (Exception ex) { failure = ex; } finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); } }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); Assert.True(thread.Join(TimeSpan.FromSeconds(110)), "Offscreen mesh test timed out.");
+        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+}
