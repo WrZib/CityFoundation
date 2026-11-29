@@ -1,11 +1,15 @@
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows;
+using System.Windows.Media.Imaging;
 using Library.Terrain;
 
 namespace CityFoundation.Rendering;
 
 internal sealed class MeshPrimitives
 {
+    private sealed record TerrainPalette(Material Material, IReadOnlyDictionary<Color, Point> Coordinates);
+    private static readonly Lazy<TerrainPalette> Palette = new(CreatePalette);
     private readonly Dictionary<Color, List<Point3D>> groups = new();
     public int TriangleCount { get; private set; }
     public void Triangle(Point3D a, Point3D b, Point3D c, Color color)
@@ -31,9 +35,27 @@ internal sealed class MeshPrimitives
             Triangle(new(x + Math.Cos(a) * radius, y, z + Math.Sin(a) * radius), new(x, y + height, z), new(x + Math.Cos(b) * radius, y, z + Math.Sin(b) * radius), Shade(color, .82 + .18 * Math.Cos(a)));
         }
     }
-    public Model3DGroup Finish()
+    public Model3DGroup Finish(bool terrainPalette = false)
     {
         var result = new Model3DGroup();
+        if (terrainPalette)
+        {
+            var positions = new Point3DCollection(); var uv = new PointCollection();
+            foreach (var (color, points) in groups)
+            {
+                var coordinate = Palette.Value.Coordinates[color];
+                for (int i = 0; i < points.Count; i += 3)
+                {
+                    var a = points[i]; var b = points[i + 1]; var c = points[i + 2];
+                    if (Vector3D.CrossProduct(b - a, c - a).Y < 0) (b, c) = (c, b);
+                    positions.Add(a); positions.Add(b); positions.Add(c);
+                    uv.Add(coordinate); uv.Add(coordinate); uv.Add(coordinate);
+                }
+            }
+            var mesh = new MeshGeometry3D { Positions = positions, TextureCoordinates = uv };
+            mesh.Freeze(); var model = new GeometryModel3D(mesh, Palette.Value.Material); model.Freeze(); result.Children.Add(model);
+            result.Freeze(); return result;
+        }
         foreach (var (color, points) in groups)
         {
             var mesh = new MeshGeometry3D { Positions = new Point3DCollection(points), TriangleIndices = new Int32Collection(Enumerable.Range(0, points.Count)) }; mesh.Freeze();
@@ -41,6 +63,23 @@ internal sealed class MeshPrimitives
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material }; model.Freeze(); result.Children.Add(model);
         }
         result.Freeze(); return result;
+    }
+    private static TerrainPalette CreatePalette()
+    {
+        // Preserve the exact terrain shades with one shared material instead of a draw per colour per patch.
+        var colors = new HashSet<Color> { Color.FromRgb(85, 151, 158) };
+        foreach (var color in new[] { Color.FromRgb(125, 153, 110), Color.FromRgb(159, 158, 140), Color.FromRgb(185, 178, 137), Color.FromRgb(168, 180, 127) })
+            for (int light = 0; light <= 128; light++) colors.Add(Shade(color, light / 64.0));
+        const int width = 1024; var pixels = new byte[width * 4]; var coordinates = new Dictionary<Color, Point>();
+        int index = 0;
+        foreach (var color in colors)
+        {
+            int at = index * 4; pixels[at] = color.B; pixels[at + 1] = color.G; pixels[at + 2] = color.R; pixels[at + 3] = 255;
+            coordinates[color] = new((index + .5) / width, .5); index++;
+        }
+        var bitmap = BitmapSource.Create(width, 1, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4); bitmap.Freeze();
+        var brush = new ImageBrush(bitmap) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 1, 1) };
+        brush.Freeze(); var material = new DiffuseMaterial(brush); material.Freeze(); return new(material, coordinates);
     }
     public static Color Shade(Color color, double scale) => Color.FromRgb((byte)Math.Clamp(color.R * scale, 0, 255), (byte)Math.Clamp(color.G * scale, 0, 255), (byte)Math.Clamp(color.B * scale, 0, 255));
     public static List<TerrainPoint> ClipRectangle(TerrainFace face, double x0, double y0, double x1, double y1)

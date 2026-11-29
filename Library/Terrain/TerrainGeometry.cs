@@ -158,11 +158,11 @@ public sealed class TerrainMeshPatch
     public required double MinimumHeight { get; init; }
     public required double MaximumHeight { get; init; }
     public required double MaximumError { get; init; }
-    internal List<TerrainFace>[] Buckets { get; set; } = [];
-    private List<TerrainFace> Near(double x, double y) => Buckets[Math.Clamp((int)(x - X * Size) / BucketSize, 0, BucketSide - 1) * BucketSide + Math.Clamp((int)(y - Y * Size) / BucketSize, 0, BucketSide - 1)];
+    internal List<int>[] Buckets { get; set; } = [];
+    private List<int> Near(double x, double y) => Buckets[Math.Clamp((int)(x - X * Size) / BucketSize, 0, BucketSide - 1) * BucketSide + Math.Clamp((int)(y - Y * Size) / BucketSize, 0, BucketSide - 1)];
     public double HeightAt(double x, double y)
     {
-        foreach (var face in Near(x, y)) if (face.Contains(x, y)) return face.Interpolate(x, y);
+        foreach (int index in Near(x, y)) { var face = Faces[index]; if (face.Contains(x, y)) return face.Interpolate(x, y); }
         throw new ArgumentOutOfRangeException(nameof(x), "Точка находится вне участка поверхности.");
     }
 }
@@ -171,6 +171,20 @@ public sealed class TerrainMeshPatch
 public static class TerrainMeshBuilder
 {
     private readonly record struct Leaf(int X, int Y, int Size);
+    /// <summary>Cheap display fallback. Error is not exhaustively measured (NaN); construction still uses source cells.</summary>
+    public static TerrainMeshPatch BuildOverview(TerrainHeightField field, int patchX, int patchY)
+    {
+        int ox = patchX * TerrainMeshPatch.Size, oy = patchY * TerrainMeshPatch.Size;
+        var faces = new List<TerrainFace>(); const int step = 32;
+        for (int x = ox; x < Math.Min(field.Width, ox + TerrainMeshPatch.Size); x += step)
+            for (int y = oy; y < Math.Min(field.Height, oy + TerrainMeshPatch.Size); y += step)
+            {
+                TerrainPoint Point(int px, int py) { double a = Math.Min(px, field.Width), b = Math.Min(py, field.Height); return new(a, b, field.GroundHeight(a, b)); }
+                var a = Point(x, y); var b = Point(x + step, y); var c = Point(x, y + step); var d = Point(x + step, y + step);
+                faces.Add(new(a, b, c)); faces.Add(new(b, d, c));
+            }
+        return Create(field, patchX, patchY, faces, false);
+    }
     public static TerrainMeshPatch Build(TerrainHeightField field, int patchX, int patchY, double tolerance = 1, CancellationToken token = default)
     {
         int ox = patchX * TerrainMeshPatch.Size, oy = patchY * TerrainMeshPatch.Size;
@@ -199,34 +213,7 @@ public static class TerrainMeshBuilder
                 if (Math.Abs((a.X - center.X) * (b.Y - center.Y) - (a.Y - center.Y) * (b.X - center.X)) > 1e-8) faces.Add(new(center, a, b));
             }
         }
-        var buckets = Enumerable.Range(0, TerrainMeshPatch.BucketSide * TerrainMeshPatch.BucketSide).Select(_ => new List<TerrainFace>()).ToArray();
-        foreach (var face in faces)
-        {
-            int x0 = Math.Clamp((int)(Math.Min(face.A.X, Math.Min(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            int x1 = Math.Clamp((int)(Math.Max(face.A.X, Math.Max(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            int y0 = Math.Clamp((int)(Math.Min(face.A.Y, Math.Min(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            int y1 = Math.Clamp((int)(Math.Max(face.A.Y, Math.Max(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) buckets[x * TerrainMeshPatch.BucketSide + y].Add(face);
-        }
-        double error = 0;
-        // Sample every stored terrain point once in each leaf to report an honest approximation bound.
-        foreach (var leaf in leaves)
-            for (int x = leaf.X; x <= Math.Min(field.Width, leaf.X + leaf.Size); x++)
-                for (int y = leaf.Y; y <= Math.Min(field.Height, leaf.Y + leaf.Size); y++)
-                {
-                    foreach (var face in buckets[Math.Clamp((x - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1) * TerrainMeshPatch.BucketSide + Math.Clamp((y - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1)])
-                        if (face.Contains(x, y)) { error = Math.Max(error, Math.Abs(face.Interpolate(x, y) - field.SourceHeight(x, y))); break; }
-                }
-        return new()
-        {
-            X = patchX,
-            Y = patchY,
-            Faces = faces,
-            MinimumHeight = faces.Min(f => Math.Min(f.A.Height, Math.Min(f.B.Height, f.C.Height))),
-            MaximumHeight = faces.Max(f => Math.Max(f.A.Height, Math.Max(f.B.Height, f.C.Height))),
-            MaximumError = error,
-            Buckets = buckets
-        };
+        return Create(field, patchX, patchY, faces, true);
 
         TerrainPoint Point(int x, int y) { double px = Math.Min(x, field.Width), py = Math.Min(y, field.Height); return new(px, py, field.GroundHeight(px, py)); }
         void Subdivide(int x, int y, int size)
@@ -234,7 +221,6 @@ public static class TerrainMeshBuilder
             token.ThrowIfCancellationRequested();
             if (x >= field.Width || y >= field.Height) return;
             double a = field.GroundHeight(x, y), b = field.GroundHeight(x + size, y), c = field.GroundHeight(x, y + size), d = field.GroundHeight(x + size, y + size);
-            // Limit fan length, especially where the dense shared patch boundary is stitched.
             bool patchEdge = x == ox || y == oy || x + size == ox + TerrainMeshPatch.Size || y + size == oy + TerrainMeshPatch.Size;
             bool split = size > (patchEdge ? 16 : 32), boundary = false, wet = field.IsWater(x, y);
             for (int dx = 0; dx <= size; dx++)
@@ -251,5 +237,38 @@ public static class TerrainMeshBuilder
             { int half = size / 2; Subdivide(x, y, half); Subdivide(x + half, y, half); Subdivide(x, y + half, half); Subdivide(x + half, y + half, half); }
             else leaves.Add(new(x, y, size));
         }
+    }
+    private static TerrainMeshPatch Create(TerrainHeightField field, int patchX, int patchY, List<TerrainFace> faces, bool measureError)
+    {
+        int ox = patchX * TerrainMeshPatch.Size, oy = patchY * TerrainMeshPatch.Size;
+        var buckets = Enumerable.Range(0, TerrainMeshPatch.BucketSide * TerrainMeshPatch.BucketSide).Select(_ => new List<int>()).ToArray();
+        for (int index = 0; index < faces.Count; index++)
+        {
+            var face = faces[index];
+            int x0 = Math.Clamp((int)(Math.Min(face.A.X, Math.Min(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            int x1 = Math.Clamp((int)(Math.Max(face.A.X, Math.Max(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            int y0 = Math.Clamp((int)(Math.Min(face.A.Y, Math.Min(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            int y1 = Math.Clamp((int)(Math.Max(face.A.Y, Math.Max(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) buckets[x * TerrainMeshPatch.BucketSide + y].Add(index);
+        }
+        double error = measureError ? 0 : double.NaN;
+        if (measureError)
+            for (int x = ox; x <= Math.Min(field.Width, ox + TerrainMeshPatch.Size); x++)
+                for (int y = oy; y <= Math.Min(field.Height, oy + TerrainMeshPatch.Size); y++)
+                {
+                    foreach (int index in buckets[Math.Clamp((x - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1) * TerrainMeshPatch.BucketSide + Math.Clamp((y - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1)])
+                    { var face = faces[index]; if (face.Contains(x, y)) { error = Math.Max(error, Math.Abs(face.Interpolate(x, y) - field.SourceHeight(x, y))); break; } }
+                }
+        return new()
+        {
+            X = patchX,
+            Y = patchY,
+            Faces = faces,
+            MinimumHeight = faces.Min(f => Math.Min(f.A.Height, Math.Min(f.B.Height, f.C.Height))),
+            MaximumHeight = faces.Max(f => Math.Max(f.A.Height, Math.Max(f.B.Height, f.C.Height))),
+            MaximumError = error,
+            Buckets = buckets
+        };
+
     }
 }

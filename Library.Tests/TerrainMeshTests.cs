@@ -94,6 +94,13 @@ public class TerrainMeshTests(ITestOutputHelper output)
             Save(image, "terrain-hill-experiment.png");
             var pixels = new byte[1100 * 760 * 4]; image.CopyPixels(pixels, 1100 * 4, 0);
             Assert.True(pixels.Where((_, i) => i % 4 == 1).Distinct().Count() > 25, "Viewport3D rendered a blank image.");
+            foreach (var cell in new[] { new RoadCell(90, 90), new RoadCell(91, 90), new RoadCell(90, 91) })
+            {
+                var p = renderer.GroundToView(new((cell.X + .5) * 2.5, (cell.Y + .5) * 2.5));
+                Assert.InRange(p.X, 0, 1099); Assert.InRange(p.Y, 0, 759);
+                int at = ((int)p.Y * 1100 + (int)p.X) * 4;
+                Assert.True(pixels[at] < pixels[at + 2] && pixels[at + 2] < pixels[at + 1], "Terrain palette UV mapping changed olive land into unrelated colours.");
+            }
             output.WriteLine($"Scene: {scene.TerrainTriangles} visible ground/water triangles, terrain build {scene.LastBuildMilliseconds:F0} ms, total {watch.Elapsed.TotalSeconds:F2} s, source approximation max {scene.MaximumVisibleError:F2} m.");
             var frameWatch = Stopwatch.StartNew(); long allocated = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 200; i++) renderer.RefreshCity(null, null);
@@ -113,14 +120,92 @@ public class TerrainMeshTests(ITestOutputHelper output)
             viewport.Measure(new Size(1280, 800)); viewport.Arrange(new Rect(0, 0, 1280, 800));
             using var renderer = new WorldMapRenderer(viewport, content); var errors = new List<string>(); renderer.FeedbackRequested += (_, _, reason) => errors.Add(reason);
             var watch = Stopwatch.StartNew(); Complete(renderer.SetWorldAsync(world)); double initial = watch.Elapsed.TotalSeconds;
+            renderer.FocusPosition(new(world.TotalCellWidth / 10.0, world.TotalCellHeight / 10.0), .3);
+            Assert.Equal(0, renderer.MeshScene!.TerrainPatchBuildCount);
+            var cameraWatch = Stopwatch.StartNew();
+            for (int i = 0; i < 60; i++) renderer.MeshScene.Pan(new Vector(i % 2 == 0 ? 2 : -2, 0));
+            cameraWatch.Stop();
+            Assert.Equal(0, renderer.MeshScene.TerrainPatchBuildCount);
+            var overviewImage = new RenderTargetBitmap(1280, 800, 96, 96, PixelFormats.Pbgra32); overviewImage.Render(viewport); Save(overviewImage, "generated-world-overview.png");
+            output.WriteLine($"Overview camera CPU update: {cameraWatch.Elapsed.TotalMilliseconds / 60:F2} ms/move, no mesh builds (not GPU frame time).");
             Assert.True(renderer.FocusHill()); Complete(renderer.WaitForTerrainAsync()); viewport.UpdateLayout();
             Assert.Empty(errors); var scene = renderer.MeshScene!;
             Assert.InRange(scene.TerrainTriangles, 100, 250_000);
             Assert.InRange(scene.MaximumVisibleError, 0, 2);
             var image = new RenderTargetBitmap(1280, 800, 96, 96, PixelFormats.Pbgra32); image.Render(viewport); Save(image, "generated-world-hill.png");
-            output.WriteLine($"5x5 world: initial scene {initial:F2} s; hill {scene.TerrainTriangles} visible triangles; hill rebuild {scene.LastBuildMilliseconds:F0} ms; approximation max {scene.MaximumVisibleError:F2} m.");
+            output.WriteLine($"5x5 world: initial scene {initial:F2} s; overview {scene.OverviewTriangles} triangles; hill {scene.TerrainTriangles} visible triangles; hill rebuild {scene.LastBuildMilliseconds:F0} ms; approximation max {scene.MaximumVisibleError:F2} m.");
             var log = Environment.GetEnvironmentVariable("CITY_MESH_PERFORMANCE_LOG");
             if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, $"5x5: initial scene {initial:F2} s; hill {scene.TerrainTriangles} triangles; rebuild {scene.LastBuildMilliseconds:F0} ms; max error {scene.MaximumVisibleError:F2} m.\n");
+        });
+    }
+    [Fact]
+    public void CameraReturnReusesFrozenMeshesAndDecorationsAndCacheCanEvictOldAreas()
+    {
+        OnSta(() =>
+        {
+            var world = HillWorld();
+            var viewport = new Canvas { Width = 640, Height = 480 }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(640, 480)); viewport.Arrange(new Rect(0, 0, 640, 480));
+            using var renderer = new WorldMapRenderer(viewport, content);
+            Complete(renderer.SetWorldAsync(world)); var scene = renderer.MeshScene!;
+            renderer.FocusPosition(new(40, 40), 12); Complete(renderer.WaitForTerrainAsync());
+            var firstModels = Geometries(((ModelVisual3D)scene.View.Children[0]).Content).ToHashSet();
+            Assert.All(firstModels, model => Assert.True(model.IsFrozen));
+            int initialBuilds = scene.TerrainPatchBuildCount;
+            renderer.FocusPosition(new(160, 160), 12);
+            // A camera jump has a pickable coarse surface immediately, before detailed work completes.
+            Assert.NotNull(scene.PickGround(new(320, 240)));
+            Assert.True(scene.PendingVisiblePatchCount > 0);
+            Complete(renderer.WaitForTerrainAsync());
+            int awayBuilds = scene.TerrainPatchBuildCount;
+            Assert.True(awayBuilds > initialBuilds);
+            int roadBuilds = scene.RoadPatchBuildCount, treeBuilds = scene.NaturePatchBuildCount;
+            var returnWatch = Stopwatch.StartNew();
+            renderer.FocusPosition(new(40, 40), 12); Complete(renderer.WaitForTerrainAsync());
+            returnWatch.Stop();
+            var returnedModels = Geometries(((ModelVisual3D)scene.View.Children[0]).Content).ToHashSet();
+            Assert.True(firstModels.SetEquals(returnedModels), "Returning to a cached area replaced its frozen rendering geometry.");
+            Assert.Equal(awayBuilds, scene.TerrainPatchBuildCount);
+            Assert.Equal(roadBuilds, scene.RoadPatchBuildCount); Assert.Equal(treeBuilds, scene.NaturePatchBuildCount);
+            Assert.Equal(0, scene.PendingVisiblePatchCount);
+            output.WriteLine($"Cached camera return: {returnWatch.Elapsed.TotalMilliseconds:F2} ms CPU, {returnedModels.Count} reused models; {scene.CachedPatchCount} cached patches, {scene.CachedTerrainBytes / 1048576.0:F1} MiB estimated; zero terrain/road/tree rebuilds.");
+            // The configurable memory budget evicts inactive areas, while the active/preload working set stays resident.
+            scene.TerrainCacheBudgetBytes = 1; scene.Pan(new Vector(0, 0));
+            Assert.True(scene.TerrainCacheHits > 0);
+            int beforeReload = scene.TerrainPatchBuildCount;
+            renderer.FocusPosition(new(160, 160), 12); Complete(renderer.WaitForTerrainAsync());
+            Assert.True(scene.TerrainPatchBuildCount > beforeReload);
+            renderer.FocusPosition(new(40, 40), .5); Complete(renderer.WaitForTerrainAsync());
+            Assert.Equal(0, scene.CachedPatchCount); Assert.Equal(0, scene.CachedTerrainBytes);
+            Assert.Equal(scene.OverviewTriangles, scene.TerrainTriangles);
+            Assert.InRange(scene.OverviewTriangles, 100, 4096);
+            Assert.True(double.IsNaN(scene.MaximumVisibleError));
+        });
+    }
+    [Fact]
+    public void RapidCameraRequestsFinishNewestViewAndRoadEditsInvalidateCachedDecorations()
+    {
+        OnSta(() =>
+        {
+            var world = TestWorld.Create();
+            var viewport = new Canvas { Width = 640, Height = 480 }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(640, 480)); viewport.Arrange(new Rect(0, 0, 640, 480));
+            using var renderer = new WorldMapRenderer(viewport, content); Complete(renderer.SetWorldAsync(world));
+            var scene = renderer.MeshScene!;
+            renderer.FocusPosition(new(30, 30), 12);
+            renderer.FocusPosition(new(160, 160), 12);
+            renderer.FocusPosition(new(90, 90), 12);
+            Complete(renderer.WaitForTerrainAsync());
+            Assert.Equal(0, scene.PendingVisiblePatchCount);
+            var point = renderer.GroundToView(new(90.5 * 2.5, 90.5 * 2.5));
+            Assert.Equal(new RoadCell(90, 90), renderer.PickConstructionCell(point));
+            int built = scene.TerrainPatchBuildCount, roadBuilt = scene.RoadPatchBuildCount;
+            world.Roads.Add(new(new(90, 90), RoadType.Ordinary, RoadDirection.TwoWay)); world.RebuildRoadNetwork(); scene.RefreshRoads();
+            Assert.Equal(built, scene.TerrainPatchBuildCount); Assert.True(scene.RoadPatchBuildCount > roadBuilt);
+            Assert.NotEmpty(Geometries(((ModelVisual3D)scene.View.Children[1]).Content));
+            // A terrain view can be disposed with work in flight without modifying its replacement flat renderer.
+            renderer.FocusPosition(new(160, 160), 9); Complete(renderer.SetTerrainMeshModeAsync(false));
+            Complete(scene.WhenIdle); Assert.Null(renderer.MeshScene); Assert.Equal(Visibility.Visible, content.Visibility);
         });
     }
     private static World HillWorld()

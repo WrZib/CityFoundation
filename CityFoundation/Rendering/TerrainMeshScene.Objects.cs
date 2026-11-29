@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
@@ -26,6 +27,20 @@ public sealed partial class TerrainMeshScene
         public bool Person { get; set; }
         public ActorNode() { Visual.Transform = Transform; }
     }
+    private sealed class PatchDecoration
+    {
+        public (long Roads, long City, bool Grid) RoadStamp = (-1, -1, false);
+        public Model3DGroup? Roads;
+        public (long Roads, long City, bool Trees) NatureStamp = (-1, -1, false);
+        public Model3DGroup? Nature;
+    }
+    private readonly ConditionalWeakTable<Patch, PatchDecoration> decorations = new();
+    private readonly Dictionary<Guid, (double X, double Z, double Low, double High, BuildingKind Kind, Model3DGroup Model, Rect3D Bounds)> buildingInstances = new();
+    private Patch? decorationPatch;
+    private long roadCityRevision = -1;
+    public int RoadPatchBuildCount { get; private set; }
+    public int NaturePatchBuildCount { get; private set; }
+    private bool StaticInView(double x, double y) => visibleLookup.ContainsKey(((int)(x * 5) / 128, (int)(y * 5) / 128));
     private int actorGeneration;
     private IReadOnlyList<RoadCell>? lastPreview, lastJourney;
     public void SetGrid(bool show) { if (grid == show) return; grid = show; roadRevision = -1; RebuildRoads(); }
@@ -42,6 +57,7 @@ public sealed partial class TerrainMeshScene
         x0 *= 5; y0 *= 5; x1 *= 5; y1 *= 5;
         foreach (var patch in visible)
         {
+            if (decorationPatch != null && !ReferenceEquals(patch, decorationPatch)) continue;
             if (x1 < patch.Mesh.X * 128 || x0 > (patch.Mesh.X + 1) * 128 || y1 < patch.Mesh.Y * 128 || y0 > (patch.Mesh.Y + 1) * 128) continue;
             foreach (var face in patch.Mesh.Faces)
             {
@@ -60,12 +76,31 @@ public sealed partial class TerrainMeshScene
     }
     private void RebuildRoads()
     {
-        if (Field == null || roadRevision == world.RoadNetwork.Revision) return;
-        roadRevision = world.RoadNetwork.Revision; var batch = new MeshPrimitives(); var grids = new HashSet<RoadCell>();
+        if (Field == null || roadRevision == world.RoadNetwork.Revision && roadCityRevision == world.City.Revision) return;
+        roadRevision = world.RoadNetwork.Revision; roadCityRevision = world.City.Revision; var group = new Model3DGroup();
+        try
+        {
+            foreach (var patch in visible)
+            {
+                var cached = decorations.GetOrCreateValue(patch); var stamp = (roadRevision, world.City.Revision, grid);
+                if (cached.Roads == null || cached.RoadStamp != stamp)
+                {
+                    decorationPatch = patch; cached.Roads = BuildRoadPatch(patch); cached.RoadStamp = stamp; RoadPatchBuildCount++;
+                }
+                group.Children.Add(cached.Roads);
+            }
+        }
+        finally { decorationPatch = null; }
+        group.Freeze(); roadVisual.Content = group;
+    }
+    private Model3DGroup BuildRoadPatch(Patch patch)
+    {
+        var batch = new MeshPrimitives(); var grids = new HashSet<RoadCell>();
         var construction = new RoadConstructionService(world);
         foreach (var road in world.Roads)
         {
-            double x = road.Cell.X, y = road.Cell.Y; if (!InView(x + .5, y + .5, 120)) continue;
+            double x = road.Cell.X, y = road.Cell.Y;
+            if ((x + 1.1) * 5 < patch.Mesh.X * 128 || (x - .1) * 5 > (patch.Mesh.X + 1) * 128 || (y + 1.1) * 5 < patch.Mesh.Y * 128 || (y - .1) * 5 > (patch.Mesh.Y + 1) * 128) continue;
             bool left = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X - 1, road.Cell.Y));
             bool right = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X + 1, road.Cell.Y));
             bool up = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X, road.Cell.Y - 1));
@@ -94,26 +129,34 @@ public sealed partial class TerrainMeshScene
             if (grid) foreach (var cell in RoadNetwork.AdjacentCells(road.Cell))
                     if (grids.Add(cell) && !world.RoadNetwork.Roads.ContainsKey(cell) && !world.City.Buildings.Any(b => b.Cell == cell) && construction.IsBuildable(cell)) Outline(batch, cell, Color.FromRgb(210, 193, 119), .02, .013);
         }
-        roadVisual.Content = batch.Finish();
+        return batch.Finish();
     }
     private void RebuildBuildings()
     {
         if (Field == null || cityRevision == world.City.Revision) return; cityRevision = world.City.Revision;
-        var group = new Model3DGroup(); var foundations = new MeshPrimitives(); buildingBoxes.Clear();
+        var group = new Model3DGroup(); buildingBoxes.Clear();
+        var aliveIds = world.City.Buildings.Select(b => b.Id).ToHashSet();
+        foreach (var id in buildingInstances.Keys.Where(id => !aliveIds.Contains(id)).ToArray()) buildingInstances.Remove(id);
         foreach (var building in world.City.Buildings)
         {
-            double x = building.Cell.X + .5, z = building.Cell.Y + .5; if (!InView(x, z, 120)) continue;
+            double x = building.Cell.X + .5, z = building.Cell.Y + .5; if (!StaticInView(x, z)) continue;
             int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
             double low = double.PositiveInfinity, high = double.NegativeInfinity;
             foreach (double px in new[] { x - .34, x + .34 }) foreach (double py in new[] { z - .34, z + .34 })
                 { double h = SurfaceHeight(px, py); low = Math.Min(low, h); high = Math.Max(high, h); }
-            double level = high + .008; foundations.Box(x - .35, z - .35, x + .35, z + .35, low - .02, level, Color.FromRgb(160, 151, 126), Color.FromRgb(187, 177, 147));
-            if (!buildingModels.TryGetValue((building.Kind, variant), out var model)) buildingModels[(building.Kind, variant)] = model = CreateBuilding(building.Kind, variant);
-            var instance = new Model3DGroup { Transform = new TranslateTransform3D(x, level, z) }; instance.Children.Add(model); instance.Freeze(); group.Children.Add(instance);
-            var bounds = instance.Bounds; bounds.Union(new Rect3D(x - .35, low, z - .35, .7, level - low + .001, .7));
-            buildingBoxes.Add((building.Cell, bounds));
+            if (!buildingInstances.TryGetValue(building.Id, out var saved) || saved.X != x || saved.Z != z || saved.Low != low || saved.High != high || saved.Kind != building.Kind)
+            {
+                double level = high + .008; var foundation = new MeshPrimitives();
+                foundation.Box(x - .35, z - .35, x + .35, z + .35, low - .02, level, Color.FromRgb(160, 151, 126), Color.FromRgb(187, 177, 147));
+                if (!buildingModels.TryGetValue((building.Kind, variant), out var model)) buildingModels[(building.Kind, variant)] = model = CreateBuilding(building.Kind, variant);
+                var instance = new Model3DGroup { Transform = new TranslateTransform3D(x, level, z) }; instance.Children.Add(model); instance.Freeze();
+                var bounds = instance.Bounds; bounds.Union(new Rect3D(x - .35, low, z - .35, .7, level - low + .001, .7));
+                var complete = new Model3DGroup(); complete.Children.Add(instance); complete.Children.Add(foundation.Finish()); complete.Freeze();
+                saved = (x, z, low, high, building.Kind, complete, bounds); buildingInstances[building.Id] = saved;
+            }
+            group.Children.Add(saved.Model); buildingBoxes.Add((building.Cell, saved.Bounds));
         }
-        group.Children.Add(foundations.Finish()); group.Freeze(); buildingVisual.Content = group;
+        group.Freeze(); buildingVisual.Content = group;
     }
     private static Model3DGroup CreateBuilding(BuildingKind kind, int variant)
     {
@@ -144,7 +187,8 @@ public sealed partial class TerrainMeshScene
     public void RefreshCity(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
     {
         if (Field == null || visible.Count == 0) return;
-        RebuildRoads(); RebuildBuildings(); actorGeneration++;
+        bool natureDirty = cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision;
+        RebuildRoads(); RebuildBuildings(); if (natureDirty) RebuildNature(); actorGeneration++;
         foreach (var person in world.City.Residents)
             if (person.IsAlive && person.CurrentVehicleId == null && (person.Activity is ResidentActivity.Walking or ResidentActivity.WaitingForBus or ResidentActivity.Blocked || person.Id == selectedResident))
                 Actor(person.Id, person.Position, 1, 0, true, false, person.Activity == ResidentActivity.Blocked);
@@ -204,24 +248,32 @@ public sealed partial class TerrainMeshScene
     }
     private void RebuildNature()
     {
-        var batch = new MeshPrimitives();
-        if (Zoom >= 3)
+        var group = new Model3DGroup();
+        var occupied = world.Roads.Select(r => r.Cell).Concat(world.City.Buildings.Select(b => b.Cell)).ToHashSet();
+        foreach (var patch in visible)
         {
-            var occupied = world.Roads.Select(r => r.Cell).Concat(world.City.Buildings.Select(b => b.Cell)).ToHashSet();
-            foreach (var patch in visible)
-                for (int x = patch.Mesh.X * 128 + 6; x < Math.Min(Field.Width, (patch.Mesh.X + 1) * 128); x += 16)
-                    for (int y = patch.Mesh.Y * 128 + 6; y < Math.Min(Field.Height, (patch.Mesh.Y + 1) * 128); y += 16)
-                    {
-                        var cell = Field.Cell(x, y); double random = PainterlyTerrain.Hash(x, y, world.Seed);
-                        if (cell.Terrain is TerrainType.Water or TerrainType.Mountains || random > (cell.Terrain == TerrainType.Forest ? .8 : .015)) continue;
-                        int cx = x / 5, cy = y / 5; bool blocked = false;
-                        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (occupied.Contains(new(cx + dx, cy + dy))) blocked = true;
-                        if (blocked) continue; double px = x / 5.0, pz = y / 5.0, h = SurfaceHeight(px, pz);
-                        batch.Box(px - .023, pz - .023, px + .023, pz + .023, h, h + .38, Color.FromRgb(116, 100, 74), Color.FromRgb(116, 100, 74));
-                        batch.Cone(px, pz, h + .17, .25, .65, random < .3 ? Color.FromRgb(91, 128, 102) : Color.FromRgb(129, 152, 107));
-                    }
+            var cached = decorations.GetOrCreateValue(patch);
+            var stamp = (world.RoadNetwork.Revision, world.City.Revision, Zoom >= 3);
+            if (cached.Nature == null || cached.NatureStamp != stamp)
+            {
+                var batch = new MeshPrimitives();
+                if (Zoom >= 3)
+                    for (int x = patch.Mesh.X * 128 + 6; x < Math.Min(Field.Width, (patch.Mesh.X + 1) * 128); x += 16)
+                        for (int y = patch.Mesh.Y * 128 + 6; y < Math.Min(Field.Height, (patch.Mesh.Y + 1) * 128); y += 16)
+                        {
+                            var cell = Field.Cell(x, y); double random = PainterlyTerrain.Hash(x, y, world.Seed);
+                            if (cell.Terrain is TerrainType.Water or TerrainType.Mountains || random > (cell.Terrain == TerrainType.Forest ? .8 : .015)) continue;
+                            int cx = x / 5, cy = y / 5; bool blocked = false;
+                            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (occupied.Contains(new(cx + dx, cy + dy))) blocked = true;
+                            if (blocked) continue; double px = x / 5.0, pz = y / 5.0, h = SurfaceHeight(px, pz);
+                            batch.Box(px - .023, pz - .023, px + .023, pz + .023, h, h + .38, Color.FromRgb(116, 100, 74), Color.FromRgb(116, 100, 74));
+                            batch.Cone(px, pz, h + .17, .25, .65, random < .3 ? Color.FromRgb(91, 128, 102) : Color.FromRgb(129, 152, 107));
+                        }
+                cached.Nature = batch.Finish(); cached.NatureStamp = stamp; NaturePatchBuildCount++;
+            }
+            group.Children.Add(cached.Nature);
         }
-        natureVisual.Content = batch.Finish();
+        group.Freeze(); natureVisual.Content = group;
     }
     private void RebuildOverlay()
     {

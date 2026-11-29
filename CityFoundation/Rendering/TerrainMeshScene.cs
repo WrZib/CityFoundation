@@ -1,14 +1,10 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
-using Library.Construction;
 using Library.Models;
 using Library.Population;
 using Library.Terrain;
-using Library.Transport;
 
 namespace CityFoundation.Rendering;
 
@@ -20,9 +16,7 @@ public sealed partial class TerrainMeshScene : IDisposable
     public TerrainHeightField Field { get; private set; } = null!;
     private readonly OrthographicCamera camera = new() { NearPlaneDistance = .1, FarPlaneDistance = 100000 };
     private readonly ModelVisual3D terrainVisual = new(), roadVisual = new(), buildingVisual = new(), natureVisual = new(), overlayVisual = new();
-    private readonly ConcurrentDictionary<(int X, int Y, int Level), Patch> cache = new();
-    private readonly SemaphoreSlim buildGate = new(1);
-    private CancellationTokenSource? updateCancellation;
+    private readonly CancellationTokenSource shutdown = new();
     private readonly CancellationToken lifetime;
     private readonly World world;
     private List<Patch> visible = new();
@@ -31,8 +25,7 @@ public sealed partial class TerrainMeshScene : IDisposable
     private Vector pan;
     private double width, height;
     private bool disposed, grid;
-    private long requestVersion, roadRevision = -1, cityRevision = -1;
-    private List<(int X, int Y, int Level)> requestedKeys = new();
+    private long roadRevision = -1, cityRevision = -1;
     private Task pending = Task.CompletedTask;
     private Exception? lastFailure;
     private RoadCell? hovered;
@@ -52,7 +45,10 @@ public sealed partial class TerrainMeshScene : IDisposable
     public bool IsUpdating => !pending.IsCompleted;
     private double Pixels => BasePixels * Zoom * Math.Sqrt(1.5);
     private double MetersPerUnit => world.CellSizeMeters * 5;
-    private sealed record Patch(TerrainMeshPatch Mesh, List<(TerrainFace Face, Color Color)> Ground, List<TerrainFace> Water, Rect3D Bounds);
+    private sealed record Patch(TerrainMeshPatch Mesh, List<TerrainFace> Water, Rect3D Bounds, Model3DGroup Model, int Triangles)
+    {
+        public long EstimatedBytes => 16384L + Mesh.Faces.Count * 384L + Water.Count * 256L;
+    }
     public TerrainMeshScene(Canvas host, World world, CancellationToken lifetime)
     {
         this.host = host; this.world = world; this.lifetime = lifetime; View.Camera = camera;
@@ -68,13 +64,29 @@ public sealed partial class TerrainMeshScene : IDisposable
             Field = field;
             Focus(new(world.TotalCellWidth / 10.0, world.TotalCellHeight / 10.0), 1, default);
         });
+        var overview = await Task.Run(() =>
+        {
+            var patches = new Dictionary<(int X, int Y), Patch>(); var batch = new MeshPrimitives();
+            for (int x = 0; x * 128 < Field.Width; x++) for (int y = 0; y * 128 < Field.Height; y++)
+                {
+                    lifetime.ThrowIfCancellationRequested(); shutdown.Token.ThrowIfCancellationRequested();
+                    patches[(x, y)] = BuildPatch(x, y, -1, shutdown.Token, batch);
+                }
+            return (Patches: patches, Model: batch.Finish(true));
+        });
+        await host.Dispatcher.InvokeAsync(() =>
+        {
+            if (disposed) return;
+            overviewPatches = overview.Patches; overviewModel = overview.Model; OverviewTriangles = overviewPatches.Values.Sum(p => p.Triangles);
+            CameraChanged();
+        });
         await pending;
         if (lastFailure != null) throw new InvalidOperationException("Не удалось построить объёмный рельеф. Можно вернуться к плоскому виду через меню «Вид».", lastFailure);
     }
     public void Dispose()
     {
-        disposed = true; updateCancellation?.Cancel(); updateCancellation?.Dispose(); host.Children.Remove(View);
-        View.Children.Clear(); cache.Clear(); visible.Clear();
+        disposed = true; shutdown.Cancel(); host.Children.Remove(View);
+        View.Children.Clear(); cache.Clear(); overviewPatches.Clear(); visible.Clear(); visibleLookup.Clear(); terrainRoot.Children.Clear();
     }
     public void Resize()
     {
@@ -158,72 +170,19 @@ public sealed partial class TerrainMeshScene : IDisposable
     {
         camera.Width = width / Pixels; var center = target - Right * (pan.X / Pixels) + Up * (pan.Y / Pixels);
         camera.Position = center + Eye * 10000; camera.LookDirection = -Eye; camera.UpDirection = new(0, 1, 0);
-        if (Field != null && !disposed) { var refresh = RefreshTerrainAsync(); if (!refresh.IsCompleted || pending.IsCompleted) pending = refresh; }
+        if (Field != null && overviewModel != null && !disposed) RefreshTerrainSelection();
     }
-    private async Task RefreshTerrainAsync()
+    private Patch BuildPatch(int x, int y, int level, CancellationToken token, MeshPrimitives? overviewBatch = null)
     {
-        int level = Zoom >= 8 ? 2 : Zoom >= 2 ? 1 : 0;
-        var keys = new List<(int X, int Y, int Level)>();
-        var screen = new Rect(-160, -160, width + 320, height + 320);
-        for (int x = 0; x * 128 < Field.Width; x++) for (int y = 0; y * 128 < Field.Height; y++)
-            {
-                var range = Field.Range(x, y); var bounds = Rect.Empty;
-                for (int corner = 0; corner < 8; corner++)
-                {
-                    double px = (corner & 1) == 0 ? x * 128 / 5.0 : Math.Min(Field.Width, (x + 1) * 128) / 5;
-                    double py = (corner & 2) == 0 ? y * 128 / 5.0 : Math.Min(Field.Height, (y + 1) * 128) / 5;
-                    double h = ((corner & 4) == 0 ? range.Min : range.Max) / MetersPerUnit;
-                    bounds.Union(Project(new(px, h, py)));
-                }
-                if (bounds.IntersectsWith(screen)) keys.Add((x, y, level));
-            }
-        if (keys.SequenceEqual(requestedKeys)) return; requestedKeys = keys;
-        updateCancellation?.Cancel(); updateCancellation?.Dispose(); updateCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        var token = updateCancellation.Token; long version = ++requestVersion;
-        try
-        {
-            await buildGate.WaitAsync(token);
-            (List<Patch> Patches, Model3DGroup Model, int Count, double Time) output;
-            try
-            {
-                output = await Task.Run(() =>
-                {
-                    var watch = Stopwatch.StartNew(); var patches = new List<Patch>(); var combined = new MeshPrimitives();
-                    foreach (var k in keys)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        var patch = cache.GetOrAdd(k, _ => BuildPatch(k.X, k.Y, k.Level, token)); patches.Add(patch);
-                        foreach (var (face, color) in patch.Ground) combined.Triangle(Convert(face.A), Convert(face.B), Convert(face.C), color);
-                        foreach (var face in patch.Water) combined.Triangle(Convert(face.A), Convert(face.B), Convert(face.C), Color.FromRgb(85, 151, 158));
-                    }
-                    return (patches, combined.Finish(), combined.TriangleCount, watch.Elapsed.TotalMilliseconds);
-                }, token);
-            }
-            finally { buildGate.Release(); }
-            await host.Dispatcher.InvokeAsync(() =>
-            {
-                if (disposed || version != requestVersion) return;
-                lastFailure = null;
-                visible = output.Patches; visibleLookup = visible.ToDictionary(p => (p.Mesh.X, p.Mesh.Y)); terrainVisual.Content = output.Model; TerrainTriangles = output.Count; LastBuildMilliseconds = output.Time;
-                MaximumVisibleError = visible.Count == 0 ? 0 : visible.Max(p => p.Mesh.MaximumError);
-                var keep = keys.ToHashSet(); foreach (var k in cache.Keys) if (!keep.Contains(k)) cache.TryRemove(k, out _);
-                roadRevision = cityRevision = -1; RebuildRoads(); RebuildBuildings(); RebuildNature(); RefreshCity(selected, previewRoute); RebuildOverlay();
-            });
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { requestedKeys = new(); lastFailure = ex; if (!disposed) await host.Dispatcher.InvokeAsync(() => Failed?.Invoke(ex)); }
-    }
-    private Patch BuildPatch(int x, int y, int level, CancellationToken token)
-    {
-        var mesh = TerrainMeshBuilder.Build(Field, x, y, level == 0 ? 3 : level == 1 ? 1 : .5, token);
-        var ground = new List<(TerrainFace, Color)>(); var water = new List<TerrainFace>();
+        var mesh = level < 0 ? TerrainMeshBuilder.BuildOverview(Field, x, y) : TerrainMeshBuilder.Build(Field, x, y, level == 1 ? 1 : .5, token);
+        var batch = new MeshPrimitives(); var water = new List<TerrainFace>();
         foreach (var face in mesh.Faces)
         {
             var a = Convert(face.A); var b = Convert(face.B); var c = Convert(face.C); var normal = Vector3D.CrossProduct(b - a, c - a); normal.Normalize(); if (normal.Y < 0) normal = -normal;
             var sun = new Vector3D(-.6, .65, -.46); sun.Normalize(); double light = .55 + .6 * Math.Max(0, Vector3D.DotProduct(normal, sun));
             double cx = (face.A.X + face.B.X + face.C.X) / 3, cy = (face.A.Y + face.B.Y + face.C.Y) / 3;
             var cell = Field.Cell(cx, cy); var color = cell.Terrain switch { TerrainType.Forest => Color.FromRgb(125, 153, 110), TerrainType.Mountains => Color.FromRgb(159, 158, 140), TerrainType.Water => Color.FromRgb(185, 178, 137), _ => Color.FromRgb(168, 180, 127) };
-            color = MeshPrimitives.Shade(color, Math.Round(light * 64) / 64); ground.Add((face, color));
+            color = MeshPrimitives.Shade(color, Math.Round(light * 64) / 64); batch.Triangle(a, b, c, color); overviewBatch?.Triangle(a, b, c, color);
             TerrainPoint wet;
             if (Field.IsWater(face.A.X, face.A.Y)) wet = face.A;
             else if (Field.IsWater(face.B.X, face.B.Y)) wet = face.B;
@@ -233,7 +192,12 @@ public sealed partial class TerrainMeshScene : IDisposable
             var clipped = MeshPrimitives.Clip([face.A, face.B, face.C], p => levelHeight - p.Height - .01);
             for (int i = 1; i + 1 < clipped.Count; i++) water.Add(new(clipped[0] with { Height = levelHeight }, clipped[i] with { Height = levelHeight }, clipped[i + 1] with { Height = levelHeight }));
         }
+        foreach (var face in water)
+        {
+            var a = Convert(face.A); var b = Convert(face.B); var c = Convert(face.C); var color = Color.FromRgb(85, 151, 158);
+            batch.Triangle(a, b, c, color); overviewBatch?.Triangle(a, b, c, color);
+        }
         double low = mesh.MinimumHeight / MetersPerUnit, high = Math.Max(mesh.MaximumHeight, water.Count == 0 ? mesh.MaximumHeight : water.Max(f => f.A.Height)) / MetersPerUnit;
-        return new(mesh, ground, water, new Rect3D(x * 128 / 5.0, low, y * 128 / 5.0, Math.Min(128, Field.Width - x * 128) / 5, Math.Max(.001, high - low), Math.Min(128, Field.Height - y * 128) / 5));
+        return new(mesh, water, new Rect3D(x * 128 / 5.0, low, y * 128 / 5.0, Math.Min(128, Field.Width - x * 128) / 5, Math.Max(.001, high - low), Math.Min(128, Field.Height - y * 128) / 5), batch.Finish(true), batch.TriangleCount);
     }
 }
