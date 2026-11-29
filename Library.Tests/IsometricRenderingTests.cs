@@ -40,7 +40,7 @@ public class IsometricRenderingTests
             var viewport = new Canvas { Width = 1100, Height = 760, Background = new SolidColorBrush(Color.FromRgb(74, 100, 103)) };
             var content = new Canvas(); viewport.Children.Add(content);
             viewport.Measure(new Size(1100, 760)); viewport.Arrange(new Rect(0, 0, 1100, 760));
-            using var renderer = new WorldMapRenderer(viewport, content);
+            using var renderer = new WorldMapRenderer(viewport, content, useTerrainMesh: false);
             Complete(renderer.SetWorldAsync(world));
             foreach (double zoom in new[] { 1.0, 6.0, 24.0 })
             {

@@ -1,0 +1,258 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using Library.Construction;
+using Library.Models;
+using Library.Population;
+using Library.Terrain;
+using Library.Transport;
+
+namespace CityFoundation.Rendering;
+
+public sealed partial class TerrainMeshScene
+{
+    private readonly Dictionary<(BuildingKind Kind, int Variant), Model3DGroup> buildingModels = new();
+    private readonly Dictionary<(bool Person, bool Bus, bool Blocked), Model3DGroup> actorModels = new();
+    private readonly Dictionary<Guid, ActorNode> actors = new();
+    private readonly List<(RoadCell Cell, Rect3D Box)> buildingBoxes = new();
+    private sealed class ActorNode
+    {
+        public ModelVisual3D Visual { get; } = new();
+        public MatrixTransform3D Transform { get; } = new();
+        public Rect3D Bounds { get; set; }
+        public int Generation { get; set; }
+        public double Angle { get; set; }
+        public bool Initialized { get; set; }
+        public bool Person { get; set; }
+        public ActorNode() { Visual.Transform = Transform; }
+    }
+    private int actorGeneration;
+    private IReadOnlyList<RoadCell>? lastPreview, lastJourney;
+    public void SetGrid(bool show) { if (grid == show) return; grid = show; roadRevision = -1; RebuildRoads(); }
+    public void SetHover(RoadCell? cell, bool blocked)
+    { if (hovered == cell && hoverBlocked == blocked) return; hovered = cell; hoverBlocked = blocked; RebuildOverlay(); }
+    public void RefreshRoads() { roadRevision = -1; RebuildRoads(); RebuildNature(); }
+    private bool InView(double x, double y, double extra = 70)
+    {
+        var p = Project(new(x, Field.GroundHeight(x * 5, y * 5) / MetersPerUnit, y)); return p.X >= -extra && p.Y >= -extra && p.X <= width + extra && p.Y <= height + extra;
+    }
+    private void Drape(MeshPrimitives batch, double x0, double y0, double x1, double y1, Color color, double offset = .003)
+    {
+        if (x1 <= x0 || y1 <= y0) return;
+        x0 *= 5; y0 *= 5; x1 *= 5; y1 *= 5;
+        foreach (var patch in visible)
+        {
+            if (x1 < patch.Mesh.X * 128 || x0 > (patch.Mesh.X + 1) * 128 || y1 < patch.Mesh.Y * 128 || y0 > (patch.Mesh.Y + 1) * 128) continue;
+            foreach (var face in patch.Mesh.Faces)
+            {
+                if (Math.Max(face.A.X, Math.Max(face.B.X, face.C.X)) < x0 || Math.Min(face.A.X, Math.Min(face.B.X, face.C.X)) > x1 ||
+                   Math.Max(face.A.Y, Math.Max(face.B.Y, face.C.Y)) < y0 || Math.Min(face.A.Y, Math.Min(face.B.Y, face.C.Y)) > y1) continue;
+                var points = MeshPrimitives.ClipRectangle(face, x0, y0, x1, y1);
+                for (int i = 1; i + 1 < points.Count; i++) batch.Triangle(Convert(points[0], offset), Convert(points[i], offset), Convert(points[i + 1], offset), color);
+            }
+        }
+    }
+    private void Outline(MeshPrimitives batch, RoadCell cell, Color color, double inset = 0, double thickness = .018)
+    {
+        double x = cell.X + inset, y = cell.Y + inset, x1 = cell.X + 1 - inset, y1 = cell.Y + 1 - inset;
+        Drape(batch, x, y, x1, y + thickness, color, .012); Drape(batch, x, y1 - thickness, x1, y1, color, .012);
+        Drape(batch, x, y, x + thickness, y1, color, .012); Drape(batch, x1 - thickness, y, x1, y1, color, .012);
+    }
+    private void RebuildRoads()
+    {
+        if (Field == null || roadRevision == world.RoadNetwork.Revision) return;
+        roadRevision = world.RoadNetwork.Revision; var batch = new MeshPrimitives(); var grids = new HashSet<RoadCell>();
+        var construction = new RoadConstructionService(world);
+        foreach (var road in world.Roads)
+        {
+            double x = road.Cell.X, y = road.Cell.Y; if (!InView(x + .5, y + .5, 120)) continue;
+            bool left = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X - 1, road.Cell.Y));
+            bool right = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X + 1, road.Cell.Y));
+            bool up = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X, road.Cell.Y - 1));
+            bool down = world.RoadNetwork.IsConnected(road.Cell, new(road.Cell.X, road.Cell.Y + 1));
+            var asphalt = road.Type == RoadType.Dirt ? Color.FromRgb(158, 136, 100) : road.Type == RoadType.Highway ? Color.FromRgb(65, 79, 82) : Color.FromRgb(86, 100, 97);
+            var shoulder = Color.FromRgb(195, 183, 144); var marking = Color.FromRgb(230, 226, 201);
+            double x0 = left ? x : x + .325, x1 = right ? x + 1 : x + .675, y0 = up ? y : y + .325, y1 = down ? y + 1 : y + .675;
+            if (road.Axis is RoadAxis.Horizontal or RoadAxis.Cross || left || right)
+            {
+                Drape(batch, x0, y + .285, x1, y + .715, shoulder, .002); Drape(batch, x0, y + .325, x1, y + .675, asphalt);
+                for (double at = x + .08; at < x + .95; at += .31) Drape(batch, Math.Max(x0, at), y + .492, Math.Min(x1, at + .16), y + .508, marking, .004);
+            }
+            if (road.Axis is RoadAxis.Vertical or RoadAxis.Cross || up || down)
+            {
+                Drape(batch, x + .285, y0, x + .715, y1, shoulder, .002); Drape(batch, x + .325, y0, x + .675, y1, asphalt);
+                for (double at = y + .08; at < y + .95; at += .31) Drape(batch, x + .492, Math.Max(y0, at), x + .508, Math.Min(y1, at + .16), marking, .004);
+            }
+            if (road.Direction == RoadDirection.OneWay && road.OneWayFrom is { } from)
+            {
+                int dx = road.Cell.X - from.X, dy = road.Cell.Y - from.Y;
+                var center = new Point(x + .5, y + .5); var forward = new Vector(dx, dy); var side = new Vector(-dy, dx);
+                var tip = center + forward * .17; var a = center - forward * .1 + side * .1; var b = center - forward * .1 - side * .1;
+                var p1 = new Point3D(tip.X, SurfaceHeight(tip.X, tip.Y) + .006, tip.Y); var p2 = new Point3D(a.X, SurfaceHeight(a.X, a.Y) + .006, a.Y); var p3 = new Point3D(b.X, SurfaceHeight(b.X, b.Y) + .006, b.Y);
+                batch.Triangle(p1, p2, p3, Color.FromRgb(244, 221, 140));
+            }
+            if (grid) foreach (var cell in RoadNetwork.AdjacentCells(road.Cell))
+                    if (grids.Add(cell) && !world.RoadNetwork.Roads.ContainsKey(cell) && !world.City.Buildings.Any(b => b.Cell == cell) && construction.IsBuildable(cell)) Outline(batch, cell, Color.FromRgb(210, 193, 119), .02, .013);
+        }
+        roadVisual.Content = batch.Finish();
+    }
+    private void RebuildBuildings()
+    {
+        if (Field == null || cityRevision == world.City.Revision) return; cityRevision = world.City.Revision;
+        var group = new Model3DGroup(); var foundations = new MeshPrimitives(); buildingBoxes.Clear();
+        foreach (var building in world.City.Buildings)
+        {
+            double x = building.Cell.X + .5, z = building.Cell.Y + .5; if (!InView(x, z, 120)) continue;
+            int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
+            double low = double.PositiveInfinity, high = double.NegativeInfinity;
+            foreach (double px in new[] { x - .34, x + .34 }) foreach (double py in new[] { z - .34, z + .34 })
+                { double h = SurfaceHeight(px, py); low = Math.Min(low, h); high = Math.Max(high, h); }
+            double level = high + .008; foundations.Box(x - .35, z - .35, x + .35, z + .35, low - .02, level, Color.FromRgb(160, 151, 126), Color.FromRgb(187, 177, 147));
+            if (!buildingModels.TryGetValue((building.Kind, variant), out var model)) buildingModels[(building.Kind, variant)] = model = CreateBuilding(building.Kind, variant);
+            var instance = new Model3DGroup { Transform = new TranslateTransform3D(x, level, z) }; instance.Children.Add(model); instance.Freeze(); group.Children.Add(instance);
+            var bounds = instance.Bounds; bounds.Union(new Rect3D(x - .35, low, z - .35, .7, level - low + .001, .7));
+            buildingBoxes.Add((building.Cell, bounds));
+        }
+        group.Children.Add(foundations.Finish()); group.Freeze(); buildingVisual.Content = group;
+    }
+    private static Model3DGroup CreateBuilding(BuildingKind kind, int variant)
+    {
+        var b = new MeshPrimitives(); var wall = kind == BuildingKind.Workplace ? Color.FromRgb(180, 178, 158) : Color.FromRgb(226, 211, 173);
+        var roof = kind == BuildingKind.Home ? variant % 3 == 0 ? Color.FromRgb(141, 94, 77) : variant % 3 == 1 ? Color.FromRgb(108, 132, 121) : Color.FromRgb(165, 113, 83) : Color.FromRgb(113, 129, 137);
+        double h = kind == BuildingKind.Home ? .38 + variant % 2 * .18 : kind == BuildingKind.Workplace ? .45 : .67;
+        b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
+        if (kind == BuildingKind.Home)
+        {
+            b.Quad(new(-.38, h, -.38), new(.38, h, -.38), new(.38, h + .24, 0), new(-.38, h + .24, 0), roof);
+            b.Quad(new(-.38, h + .24, 0), new(.38, h + .24, 0), new(.38, h, .38), new(-.38, h, .38), MeshPrimitives.Shade(roof, .77));
+            b.Triangle(new(.34, h, -.34), new(.34, h, .34), new(.34, h + .21, 0), MeshPrimitives.Shade(wall, .8));
+            b.Triangle(new(-.34, h, -.34), new(-.34, h, .34), new(-.34, h + .21, 0), wall);
+            b.Box(-.16, -.06, -.07, .04, h, h + .28, wall, roof);
+        }
+        else if (kind == BuildingKind.Workplace) b.Box(.08, .05, .23, .2, h, h + .3, wall, roof);
+        else b.Box(-.11, -.11, .11, .11, h, h + .17, wall, roof);
+        var window = Color.FromRgb(83, 119, 129);
+        for (int floor = 0; floor < (h > .5 ? 2 : 1); floor++) for (int i = 0; i < 3; i++)
+            {
+                double at = -.25 + i * .19, y = .13 + floor * .24;
+                b.Quad(new(at, y, .341), new(at + .09, y, .341), new(at + .09, y + .12, .341), new(at, y + .12, .341), window);
+                b.Quad(new(.341, y, at), new(.341, y, at + .09), new(.341, y + .12, at + .09), new(.341, y + .12, at), window);
+            }
+        b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
+        return b.Finish();
+    }
+    public void RefreshCity(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
+    {
+        if (Field == null || visible.Count == 0) return;
+        RebuildRoads(); RebuildBuildings(); actorGeneration++;
+        foreach (var person in world.City.Residents)
+            if (person.IsAlive && person.CurrentVehicleId == null && (person.Activity is ResidentActivity.Walking or ResidentActivity.WaitingForBus or ResidentActivity.Blocked || person.Id == selectedResident))
+                Actor(person.Id, person.Position, 1, 0, true, false, person.Activity == ResidentActivity.Blocked);
+        foreach (var vehicle in world.City.Vehicles)
+            if (vehicle.IsOnRoad || vehicle.Kind == VehicleKind.Bus) Actor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY, false, vehicle.Kind == VehicleKind.Bus, vehicle.Journey?.Status == JourneyStatus.Blocked);
+        foreach (var actor in actors.Values) if (actor.Generation != actorGeneration) actor.Visual.Content = null;
+        var personSelected = world.City.Residents.FirstOrDefault(p => p.Id == selectedResident);
+        var vehicleSelected = world.City.Vehicles.FirstOrDefault(v => v.Id == personSelected?.CurrentVehicleId);
+        var journey = (vehicleSelected?.Journey ?? personSelected?.Journey)?.Route;
+        if (selected != selectedResident || !ReferenceEquals(lastPreview, route) || !ReferenceEquals(lastJourney, journey))
+        { selected = selectedResident; previewRoute = route; lastPreview = route; lastJourney = journey; RebuildOverlay(); }
+    }
+    private void Actor(Guid id, MapPosition position, int dx, int dy, bool person, bool bus, bool blocked)
+    {
+        if (!InView(position.X, position.Y)) return;
+        if (!actors.TryGetValue(id, out var actor))
+        { actor = new(); actors[id] = actor; View.Children.Add(actor.Visual); }
+        if (!actorModels.TryGetValue((person, bus, blocked), out var model)) actorModels[(person, bus, blocked)] = model = CreateActor(person, bus, blocked);
+        if (!ReferenceEquals(actor.Visual.Content, model)) actor.Visual.Content = model;
+        actor.Generation = actorGeneration; actor.Person = person;
+        if (dx == 0 && dy == 0) dx = 1;
+        double angle = Math.Atan2(dy, dx), difference = Math.Atan2(Math.Sin(angle - actor.Angle), Math.Cos(angle - actor.Angle));
+        actor.Angle = actor.Initialized ? actor.Angle + difference * .3 : angle; actor.Initialized = true;
+        double side = person ? .24 : .0875, x = position.X - Math.Sin(actor.Angle) * side, z = position.Y + Math.Cos(actor.Angle) * side;
+        double h = SurfaceHeight(x, z) + .008; var matrix = Matrix3D.Identity;
+        if (!person)
+        {
+            double c = Math.Cos(actor.Angle), s = Math.Sin(actor.Angle), radius = bus ? .22 : .135;
+            var forward = new Vector3D(c, (SurfaceHeight(x + c * radius, z + s * radius) - SurfaceHeight(x - c * radius, z - s * radius)) / (radius * 2), s); forward.Normalize();
+            double wide = bus ? .0525 : .0425;
+            var sideways = new Vector3D(-s, (SurfaceHeight(x - s * wide, z + c * wide) - SurfaceHeight(x + s * wide, z - c * wide)) / (wide * 2), c);
+            var up = Vector3D.CrossProduct(sideways, forward); up.Normalize(); sideways = Vector3D.CrossProduct(forward, up); sideways.Normalize();
+            matrix = new(forward.X, forward.Y, forward.Z, 0, up.X, up.Y, up.Z, 0, sideways.X, sideways.Y, sideways.Z, 0, 0, 0, 0, 1);
+        }
+        matrix.OffsetX = x; matrix.OffsetY = h; matrix.OffsetZ = z;
+        if (actor.Transform.Matrix != matrix) actor.Transform.Matrix = matrix;
+        double half = person ? .05 : bus ? .24 : .15;
+        actor.Bounds = new(x - half, h, z - half, half * 2, person ? .2 : .15, half * 2);
+    }
+    private static Model3DGroup CreateActor(bool person, bool bus, bool blocked)
+    {
+        var b = new MeshPrimitives();
+        if (person)
+        {
+            b.Box(-.02, -.015, .02, .015, 0, .07, Color.FromRgb(66, 79, 89), Color.FromRgb(66, 79, 89));
+            b.Box(-.03, -.023, .03, .023, .06, .14, blocked ? Color.FromRgb(213, 100, 82) : Color.FromRgb(227, 182, 99), Color.FromRgb(224, 193, 133));
+            b.Box(-.026, -.026, .026, .026, .14, .19, Color.FromRgb(232, 210, 169), Color.FromRgb(111, 95, 77));
+        }
+        else
+        {
+            double half = bus ? .22 : .135, wide = bus ? .0525 : .0425, h = bus ? .13 : .085; var color = blocked ? Color.FromRgb(207, 103, 84) : bus ? Color.FromRgb(93, 156, 143) : Color.FromRgb(112, 151, 178);
+            b.Box(-half, -wide, half, wide, 0, h, color, MeshPrimitives.Shade(color, 1.2));
+            for (double x = -half + .02; x < half - .025; x += .065)
+                b.Quad(new(x, h * .4, wide + .001), new(x + .04, h * .4, wide + .001), new(x + .04, h * .85, wide + .001), new(x, h * .85, wide + .001), Color.FromRgb(64, 98, 108));
+        }
+        return b.Finish();
+    }
+    private void RebuildNature()
+    {
+        var batch = new MeshPrimitives();
+        if (Zoom >= 3)
+        {
+            var occupied = world.Roads.Select(r => r.Cell).Concat(world.City.Buildings.Select(b => b.Cell)).ToHashSet();
+            foreach (var patch in visible)
+                for (int x = patch.Mesh.X * 128 + 6; x < Math.Min(Field.Width, (patch.Mesh.X + 1) * 128); x += 16)
+                    for (int y = patch.Mesh.Y * 128 + 6; y < Math.Min(Field.Height, (patch.Mesh.Y + 1) * 128); y += 16)
+                    {
+                        var cell = Field.Cell(x, y); double random = PainterlyTerrain.Hash(x, y, world.Seed);
+                        if (cell.Terrain is TerrainType.Water or TerrainType.Mountains || random > (cell.Terrain == TerrainType.Forest ? .8 : .015)) continue;
+                        int cx = x / 5, cy = y / 5; bool blocked = false;
+                        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (occupied.Contains(new(cx + dx, cy + dy))) blocked = true;
+                        if (blocked) continue; double px = x / 5.0, pz = y / 5.0, h = SurfaceHeight(px, pz);
+                        batch.Box(px - .023, pz - .023, px + .023, pz + .023, h, h + .38, Color.FromRgb(116, 100, 74), Color.FromRgb(116, 100, 74));
+                        batch.Cone(px, pz, h + .17, .25, .65, random < .3 ? Color.FromRgb(91, 128, 102) : Color.FromRgb(129, 152, 107));
+                    }
+        }
+        natureVisual.Content = batch.Finish();
+    }
+    private void RebuildOverlay()
+    {
+        if (Field == null) return; var batch = new MeshPrimitives();
+        if (hovered is { } cell) Outline(batch, cell, hoverBlocked ? Color.FromRgb(225, 120, 94) : Color.FromRgb(244, 226, 161), .015, .025);
+        DrawRoute(previewRoute, Color.FromRgb(187, 218, 135)); DrawRoute(lastJourney, Color.FromRgb(231, 175, 88));
+        overlayVisual.Content = batch.Finish();
+        void DrawRoute(IReadOnlyList<RoadCell>? route, Color color)
+        {
+            if (route == null) return;
+            for (int i = 0; i + 1 < route.Count; i++)
+            {
+                var a = route[i]; var b = route[i + 1]; if (!InView(a.X + .5, a.Y + .5)) continue;
+                if (a.Y == b.Y) Drape(batch, Math.Min(a.X, b.X) + .5, a.Y + .48, Math.Max(a.X, b.X) + .5, a.Y + .52, color, .015);
+                else Drape(batch, a.X + .48, Math.Min(a.Y, b.Y) + .5, a.X + .52, Math.Max(a.Y, b.Y) + .5, color, .015);
+            }
+        }
+    }
+    public RoadCell? PickBuilding(Point screen)
+    {
+        var ray = Ray(screen); double nearest = PickGround(screen) is { } ground ? (ground - ray.Origin).Length + .02 : double.PositiveInfinity; RoadCell? result = null;
+        foreach (var item in buildingBoxes) if (MeshPrimitives.RayBox(ray.Origin, ray.Direction, item.Box) is { } t && t < nearest) { nearest = t; result = item.Cell; }
+        return result;
+    }
+    public Guid? PickResident(Point screen)
+    {
+        var ray = Ray(screen); double nearest = PickGround(screen) is { } ground ? (ground - ray.Origin).Length + .02 : double.PositiveInfinity; Guid? result = null;
+        foreach (var item in buildingBoxes) if (MeshPrimitives.RayBox(ray.Origin, ray.Direction, item.Box) is { } t && t < nearest) nearest = t;
+        foreach (var (id, actor) in actors)
+            if (actor.Visual.Content != null && MeshPrimitives.RayBox(ray.Origin, ray.Direction, actor.Bounds) is { } t && t < nearest)
+            { nearest = t; result = actor.Person ? id : world.City.Residents.FirstOrDefault(p => p.IsAlive && p.CurrentVehicleId == id)?.Id; }
+        return result;
+    }
+}

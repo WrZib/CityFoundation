@@ -199,6 +199,9 @@
                         <MenuItem Header="Выход"        Click="ExitMenuItem_Click" Foreground="{StaticResource DangerBrush}"/>
                     </MenuItem>
                     <MenuItem Header="Вид">
+                        <MenuItem x:Name="TerrainModeMenu" Header="Объёмный рельеф (эксперимент)" IsCheckable="True" IsChecked="True" Click="TerrainMode_Click"/>
+                        <MenuItem Header="Показать холм" Click="FocusHill_Click"/>
+                        <Separator/>
                         <MenuItem Header="Показать сетку" IsCheckable="True" IsChecked="True" Checked="GridVisibilityChanged" Unchecked="GridVisibilityChanged"/>
                     </MenuItem>
                     <MenuItem Header="Помощь">

@@ -33,6 +33,14 @@ public class WorldMapRenderer : IDisposable
     private RoadMapLayer? roadLayer;
     private CityMapLayer? cityLayer;
     private NatureMapLayer? natureLayer;
+    private TerrainMeshScene? meshScene;
+    public bool UseTerrainMesh { get; private set; }
+    public TerrainMeshScene? MeshScene => meshScene;
+    public Task WaitForTerrainAsync() => meshScene?.WhenIdle ?? Task.CompletedTask;
+    public async Task SetTerrainMeshModeAsync(bool enabled)
+    { UseTerrainMesh = enabled; if (currentWorld != null) await SetWorldAsync(currentWorld); }
+    public bool FocusHill()
+    { if (meshScene == null) return false; meshScene.FocusHill(ViewportInsets); return true; }
     private Action<RoadCell>? mapAction;
     private Point dragStart;
     private bool hasDragged;
@@ -111,6 +119,7 @@ public class WorldMapRenderer : IDisposable
     {
         mapAction = null;
         roadLayer?.SetHover(null, ConstructionGrid.CellSize * CellPixelSize);
+        meshScene?.SetHover(null, false);
         isToolActive = false;
         isErasing = false;
         bool cancelPreview = roadEdit != null;
@@ -126,10 +135,11 @@ public class WorldMapRenderer : IDisposable
     { ClearPaintBrush(); mapAction = action; Mouse.OverrideCursor = Cursors.Cross; UpdateLod(); }
 
     public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route)
-    { cityLayer?.Refresh(selected, route); natureLayer?.RefreshObstacles(); }
+    { if (meshScene != null) meshScene.RefreshCity(selected, route); else { cityLayer?.Refresh(selected, route); natureLayer?.RefreshObstacles(); } }
 
     public void FocusPosition(MapPosition position, double zoom = 12)
     {
+        if (meshScene != null) { meshScene.Focus(position, zoom, ViewportInsets); scale.ScaleX = scale.ScaleY = meshScene.Zoom; UpdateLod(); return; }
         scale.ScaleX = scale.ScaleY = Math.Clamp(zoom, MinZoom, MaxZoom);
         var point = projection.Transform(new Point(position.X * ConstructionGrid.CellSize * CellPixelSize, position.Y * ConstructionGrid.CellSize * CellPixelSize));
         translate.X = (ViewportInsets.Left + viewport.ActualWidth - ViewportInsets.Right) / 2 - point.X * scale.ScaleX;
@@ -139,6 +149,7 @@ public class WorldMapRenderer : IDisposable
 
     public void FocusCity()
     {
+        if (meshScene != null) { meshScene.FocusCity(ViewportInsets); scale.ScaleX = scale.ScaleY = meshScene.Zoom; UpdateLod(); return; }
         if (currentWorld?.City.Buildings.Count is null or 0) return;
         var buildings = currentWorld.City.Buildings;
         double minX = buildings.Min(b => b.Cell.X), maxX = buildings.Max(b => b.Cell.X);
@@ -154,15 +165,16 @@ public class WorldMapRenderer : IDisposable
         FocusPosition(new((minX + maxX + 1) / 2, (minY + maxY + 1) / 2), zoom);
     }
 
-   
+
     public void ClearPainted()
     {
         if (roadLayer != null) content.Children.Remove(roadLayer);
         roadLayer = null;
     }
 
-    public WorldMapRenderer(Canvas viewport, Canvas content)
+    public WorldMapRenderer(Canvas viewport, Canvas content, bool useTerrainMesh = true)
     {
+        UseTerrainMesh = useTerrainMesh;
         this.viewport = viewport;
         this.content = content;
 
@@ -195,6 +207,7 @@ public class WorldMapRenderer : IDisposable
     private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (currentWorld == null) return;
+        if (meshScene != null) { meshScene.Resize(); return; }
         translate.X += (e.NewSize.Width - e.PreviousSize.Width) / 2;
         translate.Y += (e.NewSize.Height - e.PreviousSize.Height) / 2;
         ClampTranslation();
@@ -204,6 +217,7 @@ public class WorldMapRenderer : IDisposable
     public void Dispose()
     {
         ClearPaintBrush();
+        meshScene?.Dispose(); meshScene = null;
         renderCancellation?.Cancel();
         renderCancellation?.Dispose();
         viewport.MouseLeftButtonDown -= OnMouseDown;
@@ -231,6 +245,16 @@ public class WorldMapRenderer : IDisposable
 
         scale.ScaleX = InitialZoom;
         scale.ScaleY = InitialZoom;
+        meshScene?.Dispose(); meshScene = null;
+        if (UseTerrainMesh)
+        {
+            content.Visibility = Visibility.Collapsed; content.Children.Clear();
+            roadLayer = null; cityLayer = null; natureLayer = null;
+            meshScene = new TerrainMeshScene(viewport, world, cancellationToken);
+            meshScene.Failed += ex => Feedback(NotificationLevel.Error, "Объёмный рельеф", ActionFailureMessage.FromException(ex));
+            await meshScene.InitializeAsync(); await viewport.Dispatcher.InvokeAsync(UpdateLod); return;
+        }
+        content.Visibility = Visibility.Visible;
 
         await DrawAsync(world, version, cancellationToken);
 
@@ -350,9 +374,13 @@ public class WorldMapRenderer : IDisposable
     {
         ResourceLayer layer = deposit.Type switch
         {
-            ResourceType.Water => ResourceLayer.Water, ResourceType.Stone => ResourceLayer.Stone,
-            ResourceType.Iron => ResourceLayer.Iron, ResourceType.Copper => ResourceLayer.Copper,
-            ResourceType.Oil => ResourceLayer.Oil, ResourceType.Gas => ResourceLayer.Gas, _ => ResourceLayer.None
+            ResourceType.Water => ResourceLayer.Water,
+            ResourceType.Stone => ResourceLayer.Stone,
+            ResourceType.Iron => ResourceLayer.Iron,
+            ResourceType.Copper => ResourceLayer.Copper,
+            ResourceType.Oil => ResourceLayer.Oil,
+            ResourceType.Gas => ResourceLayer.Gas,
+            _ => ResourceLayer.None
         };
         if ((resourceLayers & layer) == 0)
             return baseColor;
@@ -368,9 +396,13 @@ public class WorldMapRenderer : IDisposable
             return baseColor;
         Color dot = deposit.Type switch
         {
-            ResourceType.Stone => Color.FromRgb(115, 115, 115), ResourceType.Iron => Color.FromRgb(188, 65, 45),
-            ResourceType.Copper => Color.FromRgb(199, 117, 53), ResourceType.Oil => Color.FromRgb(30, 30, 30),
-            ResourceType.Gas => Color.FromRgb(150, 100, 220), ResourceType.Water => Color.FromRgb(30, 130, 220), _ => baseColor
+            ResourceType.Stone => Color.FromRgb(115, 115, 115),
+            ResourceType.Iron => Color.FromRgb(188, 65, 45),
+            ResourceType.Copper => Color.FromRgb(199, 117, 53),
+            ResourceType.Oil => Color.FromRgb(30, 30, 30),
+            ResourceType.Gas => Color.FromRgb(150, 100, 220),
+            ResourceType.Water => Color.FromRgb(30, 130, 220),
+            _ => baseColor
         };
         return Blend(baseColor, dot, 0.72);
     }
@@ -388,6 +420,7 @@ public class WorldMapRenderer : IDisposable
     // LOD сеток
     private void UpdateLod()
     {
+        if (meshScene != null) { meshScene.SetGrid(ShowGrid && meshScene.Zoom >= 3 && (isToolActive || mapAction != null)); return; }
         double zoom = scale.ScaleX;
 
         roadLayer?.ShowGrid(ShowGrid && zoom >= 3 && (isToolActive || mapAction != null));
@@ -428,8 +461,13 @@ public class WorldMapRenderer : IDisposable
 
         if (mapAction != null && e.ChangedButton == MouseButton.Left)
         {
-            if (ScreenToCell(e.GetPosition(viewport)) is { } cell) mapAction(cityLayer?.PickBuilding(ViewToGround(e.GetPosition(viewport))) ?? ToRoadCell(cell));
-            else Feedback(NotificationLevel.Error, "Действие на карте", "Клик находится за пределами карты. Выберите клетку внутри мира.");
+            var screenPosition = e.GetPosition(viewport);
+            var building = meshScene?.PickBuilding(screenPosition) ?? cityLayer?.PickBuilding(ViewToGround(screenPosition));
+            if (building is { } pickedBuilding) mapAction(pickedBuilding);
+            else if (ScreenToCell(screenPosition) is { } cell) mapAction(ToRoadCell(cell));
+            else Feedback(NotificationLevel.Error, "Действие на карте", meshScene?.IsUpdating == true
+                ? "Участок рельефа ещё готовится после изменения камеры. Подождите завершения отрисовки."
+                : "Клик находится за пределами карты. Выберите клетку внутри мира.");
             e.Handled = true;
             return;
         }
@@ -437,7 +475,11 @@ public class WorldMapRenderer : IDisposable
         if (isToolActive && e.ChangedButton == MouseButton.Left)
         {
             if (construction == null || ScreenToCell(e.GetPosition(viewport)) is null)
-            { Feedback(NotificationLevel.Error, MapActionTitle, "Начало участка находится за пределами карты или мир ещё не готов."); e.Handled = true; return; }
+            {
+                Feedback(NotificationLevel.Error, MapActionTitle, meshScene?.IsUpdating == true
+                ? "Участок рельефа ещё готовится после изменения камеры. Подождите завершения отрисовки."
+                : "Начало участка находится за пределами карты или мир ещё не готов."); e.Handled = true; return;
+            }
             isPainting = true;
             endpointOutside = false;
 
@@ -497,14 +539,14 @@ public class WorldMapRenderer : IDisposable
         if (!hasDragged && mapAction == null && !isToolActive && currentWorld != null && ScreenToCell(e.GetPosition(viewport)) is { } raw)
         {
             var ground = ViewToGround(e.GetPosition(viewport));
-            if (cityLayer?.PickResident(ground) is { } picked) { ResidentSelected?.Invoke(picked); return; }
+            if ((meshScene?.PickResident(e.GetPosition(viewport)) ?? cityLayer?.PickResident(ground)) is { } picked) { ResidentSelected?.Invoke(picked); return; }
             double x = ground.X / (ConstructionGrid.CellSize * CellPixelSize);
             double y = ground.Y / (ConstructionGrid.CellSize * CellPixelSize);
             double radius = 8 / (scale.ScaleX * ConstructionGrid.CellSize * CellPixelSize);
-            var resident = currentWorld.City.Residents.Where(r => r.IsAlive)
+            var resident = currentWorld.City.Residents.Where(r => meshScene == null && r.IsAlive)
                 .OrderBy(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2))
                 .FirstOrDefault(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2) <= radius * radius);
-            var pickedCell = cityLayer?.PickBuilding(ground) ?? ToRoadCell(raw);
+            var pickedCell = meshScene?.PickBuilding(e.GetPosition(viewport)) ?? cityLayer?.PickBuilding(ground) ?? ToRoadCell(raw);
             var building = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == pickedCell);
             resident ??= currentWorld.City.Residents.FirstOrDefault(r => r.IsAlive && building != null && r.CurrentBuildingId == building.Id);
             if (resident != null) ResidentSelected?.Invoke(resident.Id);
@@ -553,14 +595,13 @@ public class WorldMapRenderer : IDisposable
     {
         var hoverCell = isToolActive || mapAction != null ? PickConstructionCell(e.GetPosition(viewport)) : null;
         roadLayer?.SetHover(hoverCell, ConstructionGrid.CellSize * CellPixelSize, hoverCell != null && roadEdit?.LastResult.Failure?.Cell == hoverCell);
+        meshScene?.SetHover(hoverCell, hoverCell != null && roadEdit?.LastResult.Failure?.Cell == hoverCell);
         if (isDragging && IsCtrlPressed())
         {
             Point ctrlPosition = e.GetPosition(viewport);
             Vector ctrlDifference = ctrlPosition - lastMousePosition;
             if ((ctrlPosition - dragStart).Length > 3) hasDragged = true;
-            translate.X += ctrlDifference.X;
-            translate.Y += ctrlDifference.Y;
-            ClampTranslation();
+            MoveCameraBy(ctrlDifference);
             lastMousePosition = ctrlPosition;
             return;
         }
@@ -583,12 +624,12 @@ public class WorldMapRenderer : IDisposable
         Point position = e.GetPosition(viewport);
         if ((position - dragStart).Length > 3) hasDragged = true;
         Vector difference = position - lastMousePosition;
-        translate.X += difference.X;
-        translate.Y += difference.Y;
-        ClampTranslation();
+        MoveCameraBy(difference);
         lastMousePosition = position;
     }
 
+    private void MoveCameraBy(Vector difference)
+    { if (meshScene != null) meshScene.Pan(difference); else { translate.X += difference.X; translate.Y += difference.Y; ClampTranslation(); } }
     private static bool IsCtrlPressed() =>
         Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
     private void StopPainting()
@@ -619,6 +660,7 @@ public class WorldMapRenderer : IDisposable
         if (currentWorld == null) return null;
 
         var ground = ViewToGround(screenPoint);
+        if (!double.IsFinite(ground.X) || !double.IsFinite(ground.Y)) return null;
         double contentX = ground.X;
         double contentY = ground.Y;
 
@@ -632,8 +674,8 @@ public class WorldMapRenderer : IDisposable
 
         return (cellX, cellY);
     }
-    public Point GroundToView(Point ground) => content.RenderTransform.Transform(ground);
-    public Point ViewToGround(Point screen) => content.RenderTransform.Inverse?.Transform(screen) ?? screen;
+    public Point GroundToView(Point ground) => meshScene?.GroundToView(ground) ?? content.RenderTransform.Transform(ground);
+    public Point ViewToGround(Point screen) => meshScene?.ViewToGround(screen) ?? content.RenderTransform.Inverse?.Transform(screen) ?? screen;
     public RoadCell? PickConstructionCell(Point screen) => ScreenToCell(screen) is { } cell ? ToRoadCell(cell) : null;
     private static RoadCell ToRoadCell((int X, int Y) cell) =>
         new(cell.X / ConstructionGrid.CellSize, cell.Y / ConstructionGrid.CellSize);
@@ -658,6 +700,7 @@ public class WorldMapRenderer : IDisposable
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
         double factor = Math.Pow(1.12, Math.Clamp(e.Delta / 120.0, -10, 10));
+        if (meshScene != null) { meshScene.ZoomAt(e.GetPosition(viewport), factor); scale.ScaleX = scale.ScaleY = meshScene.Zoom; UpdateLod(); return; }
 
         double newZoom = Math.Clamp(
             scale.ScaleX * factor,
@@ -683,6 +726,7 @@ public class WorldMapRenderer : IDisposable
 
     private void RedrawRoads()
     {
+        if (meshScene != null) { meshScene.RefreshRoads(); UpdateLod(); return; }
         if (currentWorld == null) return;
         if (roadLayer == null)
         {
@@ -741,33 +785,33 @@ public class WorldMapRenderer : IDisposable
         if (roadSprites.TryGetValue(key, out var cached)) return cached;
         var pixels = new byte[size * size * 4];
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
-        {
-            bool center = x is >= 13 and <= 26 && y is >= 13 and <= 26;
-            bool horizontal = center || (y is >= 13 and <= 26 && ((left && x < 20) || (right && x >= 20)));
-            bool vertical = center || (x is >= 13 and <= 26 && ((up && y < 20) || (down && y >= 20)));
-            bool sidewalk = (hasHorizontal && y is 10 or 11 or 28 or 29) &&
-                            ((left && x < 20) || (right && x >= 20) || road.Axis == RoadAxis.Horizontal) ||
-                            (hasVertical && x is 10 or 11 or 28 or 29) &&
-                            ((up && y < 20) || (down && y >= 20) || road.Axis == RoadAxis.Vertical);
-            Color c = horizontal || vertical ? baseColor : sidewalk ? Color.FromRgb(205, 178, 118) : Colors.Transparent;
-            if ((x * 13 + y * 7) % 31 == 0 && c.A != 0) c = Blend(c, edgeColor, .16);
-            if (mixedNeighbour && c.A != 0 && (x == 19 || y == 19)) c = Color.FromRgb(216, 146, 53);
-            if (c.A != 0 && road.Direction == RoadDirection.OneWay &&
-                ((hasHorizontal && y == 19) || (hasVertical && x == 19)))
-                c = Color.FromRgb(235, 205, 84); // маркер одностороннего движения
-            if (c.A != 0 && road.Direction == RoadDirection.TwoWay &&
-                ((hasHorizontal && y == 19 && x % 9 < 4) || (hasVertical && x == 19 && y % 9 < 4)))
-                c = Color.FromRgb(220, 220, 200); // разделительная разметка двухсторонней дороги
-            if (road.Direction == RoadDirection.OneWay && road.OneWayFrom is { } from)
             {
-                int dx = road.Cell.X - from.X, dy = road.Cell.Y - from.Y;
-                int along = (x - 20) * dx + (y - 20) * dy;
-                int across = Math.Abs((x - 20) * dy - (y - 20) * dx);
-                if (along is >= -5 and <= 5 && (across <= 1 || along >= 0 && across <= 5 - along))
-                    c = Color.FromRgb(255, 235, 130);
+                bool center = x is >= 13 and <= 26 && y is >= 13 and <= 26;
+                bool horizontal = center || (y is >= 13 and <= 26 && ((left && x < 20) || (right && x >= 20)));
+                bool vertical = center || (x is >= 13 and <= 26 && ((up && y < 20) || (down && y >= 20)));
+                bool sidewalk = (hasHorizontal && y is 10 or 11 or 28 or 29) &&
+                                ((left && x < 20) || (right && x >= 20) || road.Axis == RoadAxis.Horizontal) ||
+                                (hasVertical && x is 10 or 11 or 28 or 29) &&
+                                ((up && y < 20) || (down && y >= 20) || road.Axis == RoadAxis.Vertical);
+                Color c = horizontal || vertical ? baseColor : sidewalk ? Color.FromRgb(205, 178, 118) : Colors.Transparent;
+                if ((x * 13 + y * 7) % 31 == 0 && c.A != 0) c = Blend(c, edgeColor, .16);
+                if (mixedNeighbour && c.A != 0 && (x == 19 || y == 19)) c = Color.FromRgb(216, 146, 53);
+                if (c.A != 0 && road.Direction == RoadDirection.OneWay &&
+                    ((hasHorizontal && y == 19) || (hasVertical && x == 19)))
+                    c = Color.FromRgb(235, 205, 84); // маркер одностороннего движения
+                if (c.A != 0 && road.Direction == RoadDirection.TwoWay &&
+                    ((hasHorizontal && y == 19 && x % 9 < 4) || (hasVertical && x == 19 && y % 9 < 4)))
+                    c = Color.FromRgb(220, 220, 200); // разделительная разметка двухсторонней дороги
+                if (road.Direction == RoadDirection.OneWay && road.OneWayFrom is { } from)
+                {
+                    int dx = road.Cell.X - from.X, dy = road.Cell.Y - from.Y;
+                    int along = (x - 20) * dx + (y - 20) * dy;
+                    int across = Math.Abs((x - 20) * dy - (y - 20) * dx);
+                    if (along is >= -5 and <= 5 && (across <= 1 || along >= 0 && across <= 5 - along))
+                        c = Color.FromRgb(255, 235, 130);
+                }
+                int i = (y * size + x) * 4; pixels[i] = c.B; pixels[i + 1] = c.G; pixels[i + 2] = c.R; pixels[i + 3] = c.A;
             }
-            int i = (y * size + x) * 4; pixels[i] = c.B; pixels[i + 1] = c.G; pixels[i + 2] = c.R; pixels[i + 3] = c.A;
-        }
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
         bitmap.Freeze(); roadSprites[key] = bitmap; return bitmap;
     }

@@ -167,15 +167,15 @@ public partial class MainWindow : Window
         if (viewModel.IsBusy) { viewModel.EnsureReady("Загрузка мира"); return; }
         try
         {
-        var dialog = new OpenFileDialog { Filter = "Миры CitySim (*.sav)|*.sav", InitialDirectory = SavePaths.DirectoryPath };
-        if (dialog.ShowDialog(this) != true) { viewModel.Notifications.Information("Загрузка отменена", "Файл мира не выбран."); return; }
-        if (viewModel.HasWorld && MessageBox.Show(this, "Загрузить мир? Несохранённые изменения будут потеряны.",
-            "Загрузка", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        await RunOperationAsync("Загрузка мира...", async () =>
-        {
-            await viewModel.LoadAsync(dialog.FileName);
-            await RenderWorldAsync();
-        });
+            var dialog = new OpenFileDialog { Filter = "Миры CitySim (*.sav)|*.sav", InitialDirectory = SavePaths.DirectoryPath };
+            if (dialog.ShowDialog(this) != true) { viewModel.Notifications.Information("Загрузка отменена", "Файл мира не выбран."); return; }
+            if (viewModel.HasWorld && MessageBox.Show(this, "Загрузить мир? Несохранённые изменения будут потеряны.",
+                "Загрузка", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            await RunOperationAsync("Загрузка мира...", async () =>
+            {
+                await viewModel.LoadAsync(dialog.FileName);
+                await RenderWorldAsync();
+            });
         }
         catch (Exception ex) { viewModel.ReportException("Загрузка мира", ex); }
     }
@@ -187,8 +187,14 @@ public partial class MainWindow : Window
     private string? ChooseSavePath()
     {
         Directory.CreateDirectory(SavePaths.DirectoryPath);
-        var dialog = new SaveFileDialog { Filter = "Миры CitySim (*.sav)|*.sav", DefaultExt = ".sav",
-            FileName = "Мой город.sav", InitialDirectory = SavePaths.DirectoryPath, AddExtension = true };
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Миры CitySim (*.sav)|*.sav",
+            DefaultExt = ".sav",
+            FileName = "Мой город.sav",
+            InitialDirectory = SavePaths.DirectoryPath,
+            AddExtension = true
+        };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
@@ -224,6 +230,25 @@ public partial class MainWindow : Window
         renderer.RefreshGridVisibility();
     }
 
+    private async void TerrainMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (!viewModel.EnsureReady("Режим рельефа") || renderer == null)
+        { TerrainModeMenu.IsChecked = renderer?.UseTerrainMesh ?? true; return; }
+        await RunOperationAsync("Переключение рельефа...", async () =>
+        {
+            await renderer.SetTerrainMeshModeAsync(TerrainModeMenu.IsChecked);
+            renderer.FocusCity();
+            viewModel.Status = TerrainModeMenu.IsChecked ? "Объёмный low-poly рельеф включён." : "Плоская стилизованная карта включена.";
+        });
+    }
+    private void FocusHill_Click(object sender, RoutedEventArgs e)
+    {
+        if (!viewModel.EnsureReady("Показать холм")) return;
+        ExitBuildMode();
+        if (renderer?.FocusHill() != true) viewModel.ReportFailure("Показать холм", "Сначала включите объёмный рельеф в меню «Вид».");
+        else viewModel.Status = "Камера наведена на выраженный участок рельефа.";
+    }
+
     private void ToolbarSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (renderer != null) renderer.ViewportInsets = new Thickness(350, 80, 210, Math.Max(135, e.NewSize.Height + 30));
@@ -237,7 +262,7 @@ public partial class MainWindow : Window
         {
             renderer?.ClearPaintBrush();
             SubMenuBorder.Visibility = Visibility.Collapsed;
-            _activeCategory = null; _activeTool = null;return;
+            _activeCategory = null; _activeTool = null; return;
         }
         _activeCategory = tag; _activeTool = null;
         renderer?.ClearPaintBrush();
