@@ -66,12 +66,12 @@ public class PersistenceTests
         });
         world.Roads.Add(new(new(10, 10), RoadType.Dirt, RoadDirection.OneWay) { OneWayFrom = new(9, 10) });
         world.Roads.Add(new(new(11, 10), RoadType.Ordinary, RoadDirection.TwoWay));
-        world.Clock.SetSpeed(4); new SimulationEngine(world).Advance(TimeSpan.FromTicks(123_456)); world.Clock.SetPaused(true);
+        world.Clock.SetSpeed(100); new SimulationEngine(world).Advance(TimeSpan.FromTicks(123_456)); world.Clock.SetPaused(true);
         var saves = new WorldSaveService(); saves.Save(world, temporary.Path);
         var loaded = saves.Load(temporary.Path);
         Assert.Equal(world.Seed, loaded.Seed); Assert.Equal(world.Width, loaded.Width); Assert.Equal(world.Height, loaded.Height);
         Assert.Equal(world.Clock.Now, loaded.Clock.Now); Assert.Equal(world.Clock.PendingTicks, loaded.Clock.PendingTicks);
-        Assert.Equal(4, loaded.Clock.Speed); Assert.True(loaded.Clock.IsPaused);
+        Assert.Equal(100, loaded.Clock.Speed); Assert.True(loaded.Clock.IsPaused);
         Assert.Equal(JsonSerializer.Serialize(world.ResourceDeposits), JsonSerializer.Serialize(loaded.ResourceDeposits));
         Assert.Equal(JsonSerializer.Serialize(world.Roads), JsonSerializer.Serialize(loaded.Roads));
         Assert.Equal(2, loaded.RoadNetwork.FindShortestRoute(new(10, 10), new(11, 10)).Count);

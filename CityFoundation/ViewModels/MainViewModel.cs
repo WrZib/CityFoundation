@@ -7,6 +7,7 @@ using Library.Models;
 using Library.Persistence;
 using Library.Simulation;
 using Library.Population;
+using Library.Textile;
 using Library.Transport;
 
 namespace CityFoundation.ViewModels;
@@ -24,6 +25,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private TimeSpan presentationElapsed;
     private RoadCell? previewFrom, previewTo;
     private long previewRevision = -1;
+    private long presentedTextileRevision;
+    private readonly Dictionary<Guid, long> presentedCompletions = new();
     private readonly Dictionary<string, object?> displayed = new();
     private string frameRate = "— FPS";
     public string FrameRate => frameRate;
@@ -158,6 +161,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         world = value;
         simulation = CitySimulation.Create(value);
+        presentedCompletions.Clear();
+        foreach (var factory in value.City.Textile.Factories)
+            presentedCompletions.Add(factory.BuildingId, factory.Totals.CompletedOrders);
+        presentedTextileRevision = value.City.Textile.Revision;
         Residents.Clear(); selectedResident = null; PreviewRoute = Array.Empty<RoadCell>(); routeStart = null;
         presentationElapsed = TimeSpan.Zero; Notify(nameof(SelectedResident));
         previewFrom = previewTo = null; previewRevision = -1;
@@ -192,6 +199,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         var home = new CityBuildingService().PlaceHome(World!, cell, type, floors);
         Status = $"{home.Name}: этажей {floors}, квартир {home.Housing!.Apartments}, до {home.Capacity} жителей.";
+    });
+    public void PlaceTextileFactory(RoadCell cell) => RunCityAction("Строительство текстильной фабрики", () =>
+    {
+        var factory = new TextileFactoryService().Place(World!, cell);
+        var name = CityBuildingService.Find(World!, factory.BuildingId)!.Name;
+        Notifications.Information("Текстильная фабрика построена", $"{name}: три цеха и 12 штатных мест.");
     });
     public void RepairHome(Guid id) => RunCityAction("Ремонт дома", () => HousingService.Repair(World!, id, 25));
     public void RemoveBuilding(RoadCell cell) => RunCityAction("Снос здания", () =>
@@ -228,6 +241,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception ex) { ReportException(title, ex); }
         RefreshCity(); RefreshClock(); RefreshCommands();
     }
+
+    internal void RunModuleAction(World context, string title, Action action, bool refreshResidents)
+    {
+        if (!EnsureReady(title)) return;
+        if (!ReferenceEquals(World, context))
+        {
+            ReportFailure(title, "Это окно относится к предыдущему миру.");
+            return;
+        }
+        try
+        {
+            action();
+            if (refreshResidents) RefreshCity();
+            Notifications.Information(title, "Изменение применено.");
+        }
+        catch (Exception ex) { ReportException(title, ex); }
+    }
     private async Task AdvanceCalendarAsync(TimeSpan amount)
     {
         if (!IsReady) return;
@@ -255,7 +285,26 @@ public sealed class MainViewModel : INotifyPropertyChanged
         NotifyChanged(nameof(EmploymentSummary), EmploymentSummary); NotifyChanged(nameof(EducationSummary), EducationSummary);
         NotifyChanged(nameof(DemographySummary), DemographySummary); NotifyChanged(nameof(TrafficSummary), TrafficSummary);
         NotifyChanged(nameof(EventsText), EventsText); NotifyChanged(nameof(SelectedResidentInfo), SelectedResidentInfo);
+        PresentTextileCompletions();
         CityChanged?.Invoke();
+    }
+
+    private void PresentTextileCompletions()
+    {
+        var textile = World!.City.Textile;
+        if (presentedTextileRevision == textile.Revision) return;
+        presentedTextileRevision = textile.Revision;
+        long completed = 0;
+        foreach (var factory in textile.Factories)
+        {
+            long count = factory.Totals.CompletedOrders;
+            completed += count - presentedCompletions.GetValueOrDefault(factory.BuildingId);
+            presentedCompletions[factory.BuildingId] = count;
+        }
+        foreach (var removed in presentedCompletions.Keys.Except(textile.Factories.Select(f => f.BuildingId)).ToArray())
+            presentedCompletions.Remove(removed);
+        if (completed > 0)
+            Notifications.Information("Текстильное производство", $"Оприходовано заказов: {completed}. Выпуск доступен на складе.");
     }
     private bool CanControlTime() => IsReady;
     private void RefreshCommands()

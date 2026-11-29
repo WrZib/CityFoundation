@@ -37,10 +37,10 @@ public class CityPersistenceTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void LegacyTerrainSnapshotsRemainReadable(int version)
+    [InlineData(1, 2)] [InlineData(1, 4)]
+    [InlineData(2, 2)] [InlineData(2, 4)]
+    [InlineData(3, 2)] [InlineData(3, 4)]
+    public void LegacyTerrainSnapshotsRemainReadable(int version, int historicalSpeed)
     {
         string path = Path.Combine(Path.GetTempPath(), "CityLegacy-" + Guid.NewGuid().ToString("N") + ".sav");
         try
@@ -49,7 +49,7 @@ public class CityPersistenceTests
             using (var writer = new BinaryWriter(zip))
             {
                 writer.Write(0x43495459); writer.Write(version); writer.Write(42); writer.Write(1); writer.Write(1);
-                writer.Write(TimeSpan.FromDays(3).Ticks); writer.Write(0L); writer.Write(2); writer.Write(true);
+                writer.Write(TimeSpan.FromDays(3).Ticks); writer.Write(0L); writer.Write(historicalSpeed); writer.Write(true);
                 writer.Write(2); writer.Write(System.Text.Encoding.UTF8.GetBytes("[]")); writer.Write(0);
                 if (version >= 2)
                 {
@@ -63,7 +63,7 @@ public class CityPersistenceTests
             Assert.Empty(world.City.Residents); Assert.Empty(world.City.Buildings);
             Assert.Equal(world.Clock.Now.Date, world.City.LastDemographyDate);
             Assert.Equal(TerrainType.Water, world.GetCell(1023, 1023)!.Value.Terrain);
-            Assert.True(world.Clock.IsPaused); Assert.Equal(2, world.Clock.Speed);
+            Assert.True(world.Clock.IsPaused); Assert.Equal(1, world.Clock.Speed);
         }
         finally { File.Delete(path); }
     }

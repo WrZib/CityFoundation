@@ -51,12 +51,31 @@ public class WorldMapRenderer : IDisposable
     public event Action<Guid>? ResidentSelected;
     public event Action<Guid>? BuildingSelected;
     private readonly BuildingSelectionCycle buildingCycle = new();
-    private RoadCell? PickBuildingCell(Point screen)
+    private RoadCell? PickBuildingCell(Point screen) => PickBuildingCell(screen, Keyboard.Modifiers.HasFlag(ModifierKeys.Alt));
+
+    private RoadCell? PickBuildingCell(Point screen, bool cycle)
     {
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        if (cycle)
             return buildingCycle.Next(screen, meshScene?.PickBuildings(screen) ?? cityLayer?.PickBuildings(ViewToGround(screen)) ?? Array.Empty<RoadCell>());
         buildingCycle.Reset();
         return meshScene?.PickBuilding(screen) ?? cityLayer?.PickBuilding(ViewToGround(screen));
+    }
+
+    public bool TrySelectBuildingCard(Point screen, bool cycle = false) => TrySelectBuildingCard(screen, cycle, out _);
+
+    private bool TrySelectBuildingCard(Point screen, bool cycle, out CityBuilding? building)
+    {
+        building = null;
+        if (currentWorld == null || mapAction != null || isToolActive) return false;
+        var cell = PickBuildingCell(screen, cycle);
+        if (!cycle) cell ??= PickConstructionCell(screen);
+        var candidate = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == cell);
+        building = candidate;
+        if (candidate == null || candidate.Kind != BuildingKind.Home &&
+            !currentWorld.City.Textile.Factories.Any(f => f.BuildingId == candidate.Id))
+            return false;
+        BuildingSelected?.Invoke(candidate.Id);
+        return true;
     }
     public event Action<NotificationLevel, string, string>? FeedbackRequested;
     private bool endpointOutside;
@@ -555,26 +574,22 @@ public class WorldMapRenderer : IDisposable
         }
         if (!hasDragged && mapAction == null && !isToolActive && currentWorld != null)
         {
-            var ground = ViewToGround(e.GetPosition(viewport));
+            var screen = e.GetPosition(viewport);
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
             {
-                var cell = PickBuildingCell(e.GetPosition(viewport));
-                var home = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == cell && b.Kind == BuildingKind.Home);
-                if (home != null) BuildingSelected?.Invoke(home.Id);
+                TrySelectBuildingCard(screen, cycle: true);
                 return;
             }
             buildingCycle.Reset();
-            if ((meshScene?.PickResident(e.GetPosition(viewport)) ?? cityLayer?.PickResident(ground)) is { } picked) { ResidentSelected?.Invoke(picked); return; }
+            var ground = ViewToGround(screen);
+            if ((meshScene?.PickResident(screen) ?? cityLayer?.PickResident(ground)) is { } picked) { ResidentSelected?.Invoke(picked); return; }
             double x = ground.X / (ConstructionGrid.CellSize * CellPixelSize);
             double y = ground.Y / (ConstructionGrid.CellSize * CellPixelSize);
             double radius = 8 / (scale.ScaleX * ConstructionGrid.CellSize * CellPixelSize);
             var resident = currentWorld.City.Residents.Where(r => meshScene == null && r.IsAlive)
                 .OrderBy(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2))
                 .FirstOrDefault(r => Math.Pow(r.Position.X - x, 2) + Math.Pow(r.Position.Y - y, 2) <= radius * radius);
-            var pickedCell = meshScene?.PickBuilding(e.GetPosition(viewport)) ?? cityLayer?.PickBuilding(ground) ??
-                (ScreenToCell(e.GetPosition(viewport)) is { } raw ? ToRoadCell(raw) : (RoadCell?)null);
-            var building = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == pickedCell);
-            if (building?.Kind == BuildingKind.Home) { BuildingSelected?.Invoke(building.Id); return; }
+            if (TrySelectBuildingCard(screen, false, out var building)) return;
             resident ??= currentWorld.City.Residents.FirstOrDefault(r => r.IsAlive && building != null && r.CurrentBuildingId == building.Id);
             if (resident != null) ResidentSelected?.Invoke(resident.Id);
             else Feedback(NotificationLevel.Information, "Ничего не выбрано", building != null

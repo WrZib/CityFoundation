@@ -1,5 +1,8 @@
 using Library.Models;
+using Library.Personnel;
+using Library.Textile;
 using Library.Transport;
+using System.Text.Json.Serialization;
 
 namespace Library.Population;
 
@@ -43,6 +46,10 @@ public sealed class EmploymentRecord
     public DateTime HiredOn { get; set; }
     public int DaysWorked { get; set; }
     public DateTime? LastAttendanceDate { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? StaffPositionId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public EmploymentSource Source { get; set; }
 }
 
 public sealed class DailySchedule
@@ -107,6 +114,8 @@ public sealed record CityEvent(DateTime Date, string Message);
 /// <summary>Persistent city data contains IDs rather than object references or WPF objects.</summary>
 public sealed class CityState
 {
+    public PersonnelState Personnel { get; set; } = new();
+    public TextileState Textile { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();
