@@ -182,6 +182,9 @@ public sealed partial class PersonnelService
                     state.Departments.Any(d => d.OrganizationId == id) || state.Jobs.Any(j => j.OrganizationId == id), "Организация");
                 break;
             case StructureKind.Site:
+                var site = Require(state.Sites, s => s.Id == id, "Площадка");
+                if (world.City.Textile.Factories.Any(f => f.BuildingId == site.BuildingId))
+                    throw new InvalidOperationException("Кадровая площадка нужна фабрике и удаляется при сносе здания.");
                 Remove(state.Sites, s => s.Id == id, state.Positions.Any(p => p.SiteId == id), "Площадка");
                 break;
             case StructureKind.Department:
@@ -244,6 +247,52 @@ public sealed partial class PersonnelService
         EnsureRoom(state.Divisions.Count, divisions);
         EnsureRoom(state.Jobs.Count, jobs);
         EnsureRoom(state.Positions.Count, seats, SeatLimit);
+    }
+
+    internal static void CheckFactoryRoom(PersonnelState state)
+    {
+        const int initialSeats = 12;
+        if (CityBuildingService.WorkplaceCapacity < initialSeats)
+            throw new InvalidOperationException("В здании недостаточно места для типового штата фабрики.");
+        EnsureRoom(state.Organizations.Count, 1);
+        EnsureRoom(state.Sites.Count, 1);
+        EnsureStaffRoom(state, 2, 4, 7, initialSeats);
+    }
+
+    internal void CreateFactoryStaff(World world, CityBuilding building)
+    {
+        var organization = CreateOrganization(world, building.Name);
+        var site = AttachSite(world, organization.Id, building.Id);
+        var administration = CreateDepartment(world, organization.Id, "Управление");
+        var office = CreateDivision(world, administration.Id, "Администрация");
+        var production = CreateDepartment(world, organization.Id, "Производство");
+        AddJobAndSeats(office, "Директор", JobRole.Director, EducationLevel.Higher, 1);
+        AddJobAndSeats(office, "Технолог", JobRole.Technologist, EducationLevel.Vocational, 1);
+        AddJobAndSeats(office, "Кладовщик", JobRole.Storekeeper, EducationLevel.Secondary, 1);
+        var lead = CreateJob(world, organization.Id, "Руководитель цеха", JobRole.WorkshopLead, EducationLevel.Vocational);
+        foreach (var (divisionName, roleName, role) in new[]
+        {
+            ("Прядильный участок", "Оператор прядильного оборудования", JobRole.Spinner),
+            ("Ткацкий участок", "Ткач", JobRole.Weaver),
+            ("Швейный участок", "Швея", JobRole.Seamster)
+        })
+        {
+            var division = CreateDivision(world, production.Id, divisionName);
+            OpenSeat(division, lead);
+            AddJobAndSeats(division, roleName, role, EducationLevel.Secondary, 2);
+        }
+
+        void AddJobAndSeats(Division division, string name, JobRole role, EducationLevel level, int count)
+        {
+            var job = CreateJob(world, organization.Id, name, role, level);
+            for (int i = 0; i < count; i++) OpenSeat(division, job);
+        }
+
+        void OpenSeat(Division division, JobPosition job)
+        {
+            var seat = CreatePosition(world, site.Id, division.Id, job.Id);
+            SetVacancy(world, seat.Id, true, false);
+        }
     }
 
     internal static void EnsureRoom(int count, int additional, int limit = StructureLimit)

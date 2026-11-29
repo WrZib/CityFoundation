@@ -1,6 +1,7 @@
 using Library.Models;
 using Library.Personnel;
 using Library.Population;
+using Library.Textile;
 using Library.Transport;
 
 namespace Library.Persistence;
@@ -99,6 +100,7 @@ internal static class CityStateValidator
         foreach (var entry in city.Events)
             if (entry is null || entry.Message is null || entry.Message.Length > 2048) Fail();
         PersonnelValidation.Validate(world, buildingIds);
+        TextileValidation.Validate(world, buildingIds);
 
         bool Inside(RoadCell cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < world.TotalCellWidth / ConstructionGrid.CellSize && cell.Y < world.TotalCellHeight / ConstructionGrid.CellSize;
         bool Position(MapPosition point) => double.IsFinite(point.X) && double.IsFinite(point.Y) && point.X >= 0 && point.Y >= 0 &&

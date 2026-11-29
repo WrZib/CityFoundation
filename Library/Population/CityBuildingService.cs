@@ -2,11 +2,13 @@ using Library.Construction;
 using Library.Integration;
 using Library.Models;
 using Library.Personnel;
+using Library.Textile;
 
 namespace Library.Population;
 
 public sealed class CityBuildingService
 {
+    internal const int WorkplaceCapacity = 20;
     public CityBuilding PlaceHome(World world, RoadCell cell, HousingType type, int floors)
     {
         var housing = new HousingDetails { Type = type, Floors = floors, BuiltOn = world.Clock.Now, LastWearUpdate = world.Clock.Now };
@@ -16,7 +18,9 @@ public sealed class CityBuildingService
         home.Name = $"{housing.Title} {world.City.Buildings.Count}";
         return home;
     }
-    public CityBuilding Place(World world, RoadCell cell, BuildingKind kind)
+    public CityBuilding Place(World world, RoadCell cell, BuildingKind kind) => Place(world, cell, kind, null);
+
+    internal CityBuilding Place(World world, RoadCell cell, BuildingKind kind, string? name)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         var terrainFailure = new RoadConstructionService(world).CheckTerrain(cell);
@@ -30,8 +34,8 @@ public sealed class CityBuildingService
         var building = new CityBuilding
         {
             Id = world.City.NewId(), Kind = kind, Cell = cell, Entrance = entrance.Value,
-            Name = $"{Title(kind)} {world.City.Buildings.Count + 1}",
-            Capacity = kind == BuildingKind.Home ? 8 : kind == BuildingKind.Workplace ? 20 : 30,
+            Name = name ?? $"{Title(kind)} {world.City.Buildings.Count + 1}",
+            Capacity = kind == BuildingKind.Home ? 8 : kind == BuildingKind.Workplace ? WorkplaceCapacity : 30,
             RequiredEducation = kind is BuildingKind.College or BuildingKind.University ? EducationLevel.Secondary : EducationLevel.None,
             AwardedEducation = kind switch { BuildingKind.School => EducationLevel.Secondary,
                 BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
@@ -47,6 +51,7 @@ public sealed class CityBuildingService
         var building = world.City.Buildings.SingleOrDefault(b => b.Id == id);
         if (building is null) return;
         PersonnelService.RemoveSite(world, id);
+        TextileFactoryService.Remove(world, id);
         world.City.Buildings.Remove(building);
         foreach (var household in world.City.Households.Where(h => h.HomeId == id)) household.HomeId = null;
         foreach (var resident in world.City.Residents)

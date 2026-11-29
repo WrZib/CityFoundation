@@ -1,5 +1,6 @@
 using Library.Models;
 using Library.Population;
+using Library.Textile;
 using Library.Transport;
 
 namespace Library.Simulation;
@@ -14,6 +15,7 @@ public static class CitySimulation
         engine.AddSystem(new PopulationSystem());
         engine.AddSystem(new TransitSystem());
         engine.AddSystem(new TrafficSystem());
+        engine.AddSystem(new TextileProductionSystem());
         return engine;
     }
 }
