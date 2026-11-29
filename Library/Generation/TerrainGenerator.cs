@@ -70,16 +70,18 @@ public class TerrainGenerator
 
     public float GetHeightMeters(double elevation)
     {
-        if (elevation < 0.25)
-            return (float)(-5 - (0.25 - elevation) * 150);
-
-        // Keep the city lowlands gentle. The previous 0..3000 m linear ramp made even
-        // the Plains biome steep; reserve the large elevation gain for hills and mountains.
-        if (elevation < 0.63)
-            return (float)((elevation - 0.25) / (0.63 - 0.25) * 250);
-        if (elevation < 0.72)
-            return (float)(250 + (elevation - 0.63) / (0.72 - 0.63) * 650);
-        return (float)(900 + Math.Clamp((elevation - 0.72) / (1 - 0.72), 0, 1) * 2100);
+        // Monotone C1 Hermite profile: sea, plains, hills and mountains share both height and tangent.
+        elevation = Math.Clamp(elevation, 0, 1);
+        if (elevation < .25) return Hermite(elevation, 0, .25, -40, 0, 160, 220);
+        if (elevation < .63) return Hermite(elevation, .25, .63, 0, 250, 220, 1200);
+        if (elevation < .72) return Hermite(elevation, .63, .72, 250, 900, 1200, 7350);
+        return Hermite(elevation, .72, 1, 900, 3000, 7350, 7500);
+    }
+    private static float Hermite(double x, double x0, double x1, double a, double b, double da, double db)
+    {
+        double t = (x - x0) / (x1 - x0), t2 = t * t, t3 = t2 * t;
+        return (float)((2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * (x1 - x0) * da +
+            (-2 * t3 + 3 * t2) * b + (t3 - t2) * (x1 - x0) * db);
     }
 
     public static double SmoothStep(double min, double max, double value)

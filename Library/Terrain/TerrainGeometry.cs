@@ -6,6 +6,7 @@ public readonly record struct TerrainPoint(double X, double Y, double Height)
 {
     public static TerrainPoint Lerp(TerrainPoint a, TerrainPoint b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Height + (b.Height - a.Height) * t);
 }
+public readonly record struct TerrainPigment(byte R, byte G, byte B);
 public readonly record struct TerrainFace(TerrainPoint A, TerrainPoint B, TerrainPoint C)
 {
     public double Interpolate(double x, double y)
@@ -23,53 +24,27 @@ public readonly record struct TerrainFace(TerrainPoint A, TerrainPoint B, Terrai
     }
 }
 
-/// <summary>Source heights are read from the snapshot. Water depth is separated from a reconstructed horizontal lake level.</summary>
+/// <summary>Absolute bed/surface elevations for new worlds; a temporary graded display shoreline for legacy depth-only snapshots.</summary>
 public sealed class TerrainHeightField
 {
-    private const int WaterStep = 4;
     private readonly World world;
-    private readonly int columns, rows;
-    private readonly int[] waterBodies;
-    private readonly List<double> waterLevels = new();
+    public WaterTopology Water { get; }
+    private readonly bool absoluteWater;
+    private readonly double lowestWater, highestWater;
     private readonly Dictionary<(int X, int Y), (double Min, double Max, bool Water)> ranges = new();
     private const int SurfaceStep = 8;
     private readonly float[,] surface;
     private readonly bool[,] wetNodes;
+    private readonly uint[,] pigments;
     public double Width => world.TotalCellWidth - 1;
     public double Height => world.TotalCellHeight - 1;
     public double CellMeters => world.CellSizeMeters;
     public TerrainHeightField(World world, CancellationToken token = default)
     {
         this.world = world;
-        columns = (world.TotalCellWidth + WaterStep - 1) / WaterStep;
-        rows = (world.TotalCellHeight + WaterStep - 1) / WaterStep;
-        waterBodies = new int[columns * rows]; Array.Fill(waterBodies, -1);
-        for (int x = 0; x < columns; x++) for (int y = 0; y < rows; y++)
-                if (Cell(x * WaterStep, y * WaterStep).Terrain == TerrainType.Water) waterBodies[x * rows + y] = -2;
-        var queue = new Queue<int>();
-        for (int x = 0; x < columns; x++)
-        {
-            token.ThrowIfCancellationRequested();
-            for (int y = 0; y < rows; y++)
-            {
-                int start = x * rows + y; if (waterBodies[start] != -2) continue;
-                int id = waterLevels.Count; double level = double.PositiveInfinity;
-                queue.Enqueue(start); waterBodies[start] = id;
-                while (queue.TryDequeue(out int index))
-                {
-                    int cx = index / rows, cy = index % rows;
-                    Visit(cx - 1, cy); Visit(cx + 1, cy); Visit(cx, cy - 1); Visit(cx, cy + 1);
-                    void Visit(int nx, int ny)
-                    {
-                        if (nx < 0 || ny < 0 || nx >= columns || ny >= rows) return;
-                        int next = nx * rows + ny;
-                        if (waterBodies[next] == -2) { waterBodies[next] = id; queue.Enqueue(next); }
-                        else if (waterBodies[next] == -1) level = Math.Min(level, Cell(nx * WaterStep, ny * WaterStep).Height);
-                    }
-                }
-                waterLevels.Add(double.IsFinite(level) ? level - .25 : 0);
-            }
-        }
+        absoluteWater = world.WaterBodies.Count > 0; Water = new WaterTopology(world, token);
+        lowestWater = Water.Bodies.Select(b => (double)b.SurfaceHeight).DefaultIfEmpty(0).Min();
+        highestWater = Water.Bodies.Select(b => (double)b.SurfaceHeight).DefaultIfEmpty(0).Max();
         foreach (var tile in world.Tiles)
         {
             token.ThrowIfCancellationRequested();
@@ -86,7 +61,7 @@ public sealed class TerrainHeightField
             }
         }
         int sx = (world.TotalCellWidth - 1) / SurfaceStep + 2, sy = (world.TotalCellHeight - 1) / SurfaceStep + 2;
-        surface = new float[sx, sy]; wetNodes = new bool[sx, sy];
+        surface = new float[sx, sy]; wetNodes = new bool[sx, sy]; pigments = new uint[sx, sy];
         // Recover a continuous display surface from metre-rounded snapshots. This temporary
         // lattice suppresses quantization noise; stored heights and construction flags are untouched.
         Parallel.For(0, sx, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, x =>
@@ -101,6 +76,25 @@ public sealed class TerrainHeightField
                         total += SourceHeight(px + dx, py + dy); weight++;
                     }
                 surface[x, y] = (float)(total / weight);
+                double red = 0, green = 0, blue = 0, count = 0;
+                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+                    {
+                        var biome = Cell(px + dx * 8, py + dy * 8).Terrain;
+                        if (biome == TerrainType.Water) continue;
+                        var color = biome switch
+                        {
+                            TerrainType.Forest => new TerrainPigment(125, 153, 110),
+                            TerrainType.Hills => new TerrainPigment(163, 173, 124),
+                            TerrainType.Mountains => new TerrainPigment(159, 158, 140),
+                            _ => new TerrainPigment(168, 180, 127)
+                        };
+                        red += color.R; green += color.G; blue += color.B; count++;
+                    }
+                if (count == 0) { red = 190; green = 180; blue = 139; count = 1; }
+                red /= count; green /= count; blue /= count;
+                double shore = 1 - Library.Generation.TerrainGenerator.SmoothStep(2, 18, Water.DistanceToWater(px, py));
+                red += (190 - red) * shore; green += (180 - green) * shore; blue += (139 - blue) * shore;
+                pigments[x, y] = (uint)((int)red << 16 | (int)green << 8 | (int)blue);
             }
         });
     }
@@ -108,30 +102,36 @@ public sealed class TerrainHeightField
     {
         var range = ranges.GetValueOrDefault((x, y), (0, 0, false));
         double min = range.Min, max = range.Max;
-        if (range.Water) { min = Math.Min(min, waterLevels.Count == 0 ? -20 : waterLevels.Min() - 50); max = Math.Max(max, waterLevels.Count == 0 ? 0 : waterLevels.Max()); }
+        if (range.Water) { min = Math.Min(min, lowestWater - 100); max = Math.Max(max, highestWater); }
+        if (!absoluteWater && Water.Bodies.Count > 0) min = Math.Min(min, lowestWater);
         return double.IsFinite(min) && double.IsFinite(max) ? (min, max) : (0, 0);
     }
     public ChunkCell Cell(double x, double y) => world.GetCell(Math.Clamp((int)x, 0, (int)Width), Math.Clamp((int)y, 0, (int)Height)) ?? new(0, TerrainType.Plains, 0, true);
     public bool IsWater(double x, double y) => Cell(x, y).Terrain == TerrainType.Water;
-    public double WaterLevel(double x, double y)
+    public double WaterLevel(double x, double y) => Water.Level(x, y);
+    public TerrainPigment MaterialAt(double x, double y)
     {
-        int nx = Math.Clamp((int)x / WaterStep, 0, columns - 1), ny = Math.Clamp((int)y / WaterStep, 0, rows - 1);
-        for (int radius = 0; radius <= 2; radius++)
-            for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++)
-                {
-                    int xx = nx + dx, yy = ny + dy;
-                    if (xx >= 0 && yy >= 0 && xx < columns && yy < rows && waterBodies[xx * rows + yy] is >= 0 and var id) return waterLevels[id];
-                }
-        double bank = double.PositiveInfinity;
-        for (int dx = -8; dx <= 8; dx += 4) for (int dy = -8; dy <= 8; dy += 4)
-            { var cell = Cell(x + dx, y + dy); if (cell.Terrain != TerrainType.Water) bank = Math.Min(bank, cell.Height); }
-        return double.IsFinite(bank) ? bank - .25 : 0;
+        x = Math.Clamp(x, 0, Width); y = Math.Clamp(y, 0, Height);
+        int nx = (int)x / SurfaceStep, ny = (int)y / SurfaceStep;
+        double tx = (x - nx * SurfaceStep) / SurfaceStep, ty = (y - ny * SurfaceStep) / SurfaceStep;
+        byte Channel(int shift)
+        {
+            double Read(int a, int b) => (pigments[a, b] >> shift) & 255;
+            return (byte)Math.Round((Read(nx, ny) * (1 - tx) + Read(nx + 1, ny) * tx) * (1 - ty) +
+                (Read(nx, ny + 1) * (1 - tx) + Read(nx + 1, ny + 1) * tx) * ty);
+        }
+        return new(Channel(16), Channel(8), Channel(0));
     }
     public double SourceHeight(double x, double y)
     {
         x = Math.Clamp(x, 0, Width); y = Math.Clamp(y, 0, Height);
         int ix = (int)x, iy = (int)y; double tx = x - ix, ty = y - iy;
-        double Read(int px, int py) { var c = Cell(px, py); return c.Terrain == TerrainType.Water ? WaterLevel(px, py) - Math.Abs(c.Height) : c.Height; }
+        double Read(int px, int py)
+        {
+            var c = Cell(px, py);
+            if (absoluteWater) return c.Height;
+            return c.Terrain == TerrainType.Water ? WaterLevel(px, py) - Math.Abs(c.Height) : Water.GradeBank(px, py, c.Height);
+        }
         if (tx == 0 && ty == 0) return Read(ix, iy);
         return (Read(ix, iy) * (1 - tx) + Read(ix + 1, iy) * tx) * (1 - ty) + (Read(ix, iy + 1) * (1 - tx) + Read(ix + 1, iy + 1) * tx) * ty;
     }
@@ -158,11 +158,11 @@ public sealed class TerrainMeshPatch
     public required double MinimumHeight { get; init; }
     public required double MaximumHeight { get; init; }
     public required double MaximumError { get; init; }
-    internal List<TerrainFace>[] Buckets { get; set; } = [];
-    private List<TerrainFace> Near(double x, double y) => Buckets[Math.Clamp((int)(x - X * Size) / BucketSize, 0, BucketSide - 1) * BucketSide + Math.Clamp((int)(y - Y * Size) / BucketSize, 0, BucketSide - 1)];
+    internal List<int>[] Buckets { get; set; } = [];
+    private List<int> Near(double x, double y) => Buckets[Math.Clamp((int)(x - X * Size) / BucketSize, 0, BucketSide - 1) * BucketSide + Math.Clamp((int)(y - Y * Size) / BucketSize, 0, BucketSide - 1)];
     public double HeightAt(double x, double y)
     {
-        foreach (var face in Near(x, y)) if (face.Contains(x, y)) return face.Interpolate(x, y);
+        foreach (int index in Near(x, y)) { var face = Faces[index]; if (face.Contains(x, y)) return face.Interpolate(x, y); }
         throw new ArgumentOutOfRangeException(nameof(x), "Точка находится вне участка поверхности.");
     }
 }
@@ -171,6 +171,20 @@ public sealed class TerrainMeshPatch
 public static class TerrainMeshBuilder
 {
     private readonly record struct Leaf(int X, int Y, int Size);
+    /// <summary>Cheap display fallback. Error is not exhaustively measured (NaN); construction still uses source cells.</summary>
+    public static TerrainMeshPatch BuildOverview(TerrainHeightField field, int patchX, int patchY)
+    {
+        int ox = patchX * TerrainMeshPatch.Size, oy = patchY * TerrainMeshPatch.Size;
+        var faces = new List<TerrainFace>(); const int step = 32;
+        for (int x = ox; x < Math.Min(field.Width, ox + TerrainMeshPatch.Size); x += step)
+            for (int y = oy; y < Math.Min(field.Height, oy + TerrainMeshPatch.Size); y += step)
+            {
+                TerrainPoint Point(int px, int py) { double a = Math.Min(px, field.Width), b = Math.Min(py, field.Height); return new(a, b, field.GroundHeight(a, b)); }
+                var a = Point(x, y); var b = Point(x + step, y); var c = Point(x, y + step); var d = Point(x + step, y + step);
+                faces.Add(new(a, b, c)); faces.Add(new(b, d, c));
+            }
+        return Create(field, patchX, patchY, faces, false);
+    }
     public static TerrainMeshPatch Build(TerrainHeightField field, int patchX, int patchY, double tolerance = 1, CancellationToken token = default)
     {
         int ox = patchX * TerrainMeshPatch.Size, oy = patchY * TerrainMeshPatch.Size;
@@ -199,34 +213,7 @@ public static class TerrainMeshBuilder
                 if (Math.Abs((a.X - center.X) * (b.Y - center.Y) - (a.Y - center.Y) * (b.X - center.X)) > 1e-8) faces.Add(new(center, a, b));
             }
         }
-        var buckets = Enumerable.Range(0, TerrainMeshPatch.BucketSide * TerrainMeshPatch.BucketSide).Select(_ => new List<TerrainFace>()).ToArray();
-        foreach (var face in faces)
-        {
-            int x0 = Math.Clamp((int)(Math.Min(face.A.X, Math.Min(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            int x1 = Math.Clamp((int)(Math.Max(face.A.X, Math.Max(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            int y0 = Math.Clamp((int)(Math.Min(face.A.Y, Math.Min(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            int y1 = Math.Clamp((int)(Math.Max(face.A.Y, Math.Max(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
-            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) buckets[x * TerrainMeshPatch.BucketSide + y].Add(face);
-        }
-        double error = 0;
-        // Sample every stored terrain point once in each leaf to report an honest approximation bound.
-        foreach (var leaf in leaves)
-            for (int x = leaf.X; x <= Math.Min(field.Width, leaf.X + leaf.Size); x++)
-                for (int y = leaf.Y; y <= Math.Min(field.Height, leaf.Y + leaf.Size); y++)
-                {
-                    foreach (var face in buckets[Math.Clamp((x - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1) * TerrainMeshPatch.BucketSide + Math.Clamp((y - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1)])
-                        if (face.Contains(x, y)) { error = Math.Max(error, Math.Abs(face.Interpolate(x, y) - field.SourceHeight(x, y))); break; }
-                }
-        return new()
-        {
-            X = patchX,
-            Y = patchY,
-            Faces = faces,
-            MinimumHeight = faces.Min(f => Math.Min(f.A.Height, Math.Min(f.B.Height, f.C.Height))),
-            MaximumHeight = faces.Max(f => Math.Max(f.A.Height, Math.Max(f.B.Height, f.C.Height))),
-            MaximumError = error,
-            Buckets = buckets
-        };
+        return Create(field, patchX, patchY, faces, true);
 
         TerrainPoint Point(int x, int y) { double px = Math.Min(x, field.Width), py = Math.Min(y, field.Height); return new(px, py, field.GroundHeight(px, py)); }
         void Subdivide(int x, int y, int size)
@@ -234,7 +221,6 @@ public static class TerrainMeshBuilder
             token.ThrowIfCancellationRequested();
             if (x >= field.Width || y >= field.Height) return;
             double a = field.GroundHeight(x, y), b = field.GroundHeight(x + size, y), c = field.GroundHeight(x, y + size), d = field.GroundHeight(x + size, y + size);
-            // Limit fan length, especially where the dense shared patch boundary is stitched.
             bool patchEdge = x == ox || y == oy || x + size == ox + TerrainMeshPatch.Size || y + size == oy + TerrainMeshPatch.Size;
             bool split = size > (patchEdge ? 16 : 32), boundary = false, wet = field.IsWater(x, y);
             for (int dx = 0; dx <= size; dx++)
@@ -251,5 +237,38 @@ public static class TerrainMeshBuilder
             { int half = size / 2; Subdivide(x, y, half); Subdivide(x + half, y, half); Subdivide(x, y + half, half); Subdivide(x + half, y + half, half); }
             else leaves.Add(new(x, y, size));
         }
+    }
+    private static TerrainMeshPatch Create(TerrainHeightField field, int patchX, int patchY, List<TerrainFace> faces, bool measureError)
+    {
+        int ox = patchX * TerrainMeshPatch.Size, oy = patchY * TerrainMeshPatch.Size;
+        var buckets = Enumerable.Range(0, TerrainMeshPatch.BucketSide * TerrainMeshPatch.BucketSide).Select(_ => new List<int>()).ToArray();
+        for (int index = 0; index < faces.Count; index++)
+        {
+            var face = faces[index];
+            int x0 = Math.Clamp((int)(Math.Min(face.A.X, Math.Min(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            int x1 = Math.Clamp((int)(Math.Max(face.A.X, Math.Max(face.B.X, face.C.X)) - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            int y0 = Math.Clamp((int)(Math.Min(face.A.Y, Math.Min(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            int y1 = Math.Clamp((int)(Math.Max(face.A.Y, Math.Max(face.B.Y, face.C.Y)) - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1);
+            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) buckets[x * TerrainMeshPatch.BucketSide + y].Add(index);
+        }
+        double error = measureError ? 0 : double.NaN;
+        if (measureError)
+            for (int x = ox; x <= Math.Min(field.Width, ox + TerrainMeshPatch.Size); x++)
+                for (int y = oy; y <= Math.Min(field.Height, oy + TerrainMeshPatch.Size); y++)
+                {
+                    foreach (int index in buckets[Math.Clamp((x - ox) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1) * TerrainMeshPatch.BucketSide + Math.Clamp((y - oy) / TerrainMeshPatch.BucketSize, 0, TerrainMeshPatch.BucketSide - 1)])
+                    { var face = faces[index]; if (face.Contains(x, y)) { error = Math.Max(error, Math.Abs(face.Interpolate(x, y) - field.SourceHeight(x, y))); break; } }
+                }
+        return new()
+        {
+            X = patchX,
+            Y = patchY,
+            Faces = faces,
+            MinimumHeight = faces.Min(f => Math.Min(f.A.Height, Math.Min(f.B.Height, f.C.Height))),
+            MaximumHeight = faces.Max(f => Math.Max(f.A.Height, Math.Max(f.B.Height, f.C.Height))),
+            MaximumError = error,
+            Buckets = buckets
+        };
+
     }
 }
