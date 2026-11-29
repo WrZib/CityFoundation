@@ -8,7 +8,7 @@ namespace Library.Tests;
 public class SimulationTests
 {
     [Theory]
-    [InlineData(1, 60)] [InlineData(2, 120)] [InlineData(4, 240)]
+    [InlineData(1, 60)] [InlineData(10, 600)] [InlineData(100, 6000)]
     public void SpeedControlsActualElapsedGameTime(int speed, int expectedSeconds)
     {
         var world = new World(); world.Clock.SetSpeed(speed);
@@ -60,15 +60,17 @@ public class SimulationTests
         Assert.True(vm.PauseCommand.CanExecute(null));
         vm.PauseCommand.Execute(null); Assert.Contains("Мир ещё не готов", vm.Notifications.History[0].Message);
         var world = new World(); vm.Attach(world);
-        vm.SpeedCommand.Execute("4"); vm.Advance(TimeSpan.FromSeconds(1));
-        Assert.Equal("01.01.2000 00:04", vm.GameDate); Assert.True(vm.IsSpeed4);
+        Assert.True(vm.IsSpeed1);
+        vm.SpeedCommand.Execute("10"); vm.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("01.01.2000 00:10", vm.GameDate); Assert.True(vm.IsSpeed10);
         vm.PauseCommand.Execute(null); Assert.True(world.Clock.IsPaused); Assert.Equal("Пуск", vm.PauseLabel);
-        vm.Advance(TimeSpan.FromSeconds(10)); Assert.Equal("01.01.2000 00:04", vm.GameDate);
+        vm.Advance(TimeSpan.FromSeconds(10)); Assert.Equal("01.01.2000 00:10", vm.GameDate);
         vm.IsBusy = true; Assert.True(vm.SpeedCommand.CanExecute("1"));
-        vm.SpeedCommand.Execute("1"); Assert.Equal(4, world.Clock.Speed);
+        vm.SpeedCommand.Execute("1"); Assert.Equal(10, world.Clock.Speed);
         Assert.Contains("другая операция", vm.Notifications.History[0].Message);
-        vm.IsBusy = false; vm.SpeedCommand.Execute("2"); Assert.False(world.Clock.IsPaused);
-        vm.Advance(TimeSpan.FromSeconds(1)); Assert.Equal("01.01.2000 00:06", vm.GameDate);
+        vm.IsBusy = false; vm.SpeedCommand.Execute("100"); Assert.False(world.Clock.IsPaused);
+        Assert.True(vm.IsSpeed100); Assert.False(vm.IsSpeed10);
+        vm.Advance(TimeSpan.FromSeconds(1)); Assert.Equal("01.01.2000 01:50", vm.GameDate);
     }
 
     [Fact]
