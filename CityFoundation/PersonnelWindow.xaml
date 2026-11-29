@@ -26,7 +26,9 @@
                     <TreeView x:Name="Hierarchy" ItemsSource="{Binding Tree}" SelectedItemChanged="SelectStructure" Margin="0,0,12,0"
                               AutomationProperties.Name="Организационная структура">
                         <TreeView.ItemTemplate>
-                            <HierarchicalDataTemplate ItemsSource="{Binding Children}"><TextBlock Text="{Binding Title}"/></HierarchicalDataTemplate>
+                            <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                <TextBlock Text="{Binding Title}" Foreground="{StaticResource ModuleText}"/>
+                            </HierarchicalDataTemplate>
                         </TreeView.ItemTemplate>
                         <TreeView.ItemContainerStyle>
                             <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True"/></Style>

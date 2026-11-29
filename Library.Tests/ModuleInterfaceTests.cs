@@ -59,6 +59,8 @@ public class ModuleInterfaceTests
             var model = new PersonnelViewModel(city, org.Id);
             var window = new PersonnelWindow(null, model);
             var root = Layout(window, 1040, 690);
+            var organizationLabel = Visuals<TextBlock>(root).Single(text => text.Text.StartsWith("Организация · "));
+            Assert.Equal(Color.FromRgb(230, 234, 240), Assert.IsType<SolidColorBrush>(organizationLabel.Foreground).Color);
             var name = Assert.Single(Visuals<TextBox>(root));
             name.Text = "Текстильное объединение";
             name.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();

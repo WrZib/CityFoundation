@@ -6,6 +6,8 @@
     <SolidColorBrush x:Key="ModuleText" Color="#E6EAF0"/>
     <SolidColorBrush x:Key="ModuleMuted" Color="#B0BDCD"/>
     <SolidColorBrush x:Key="ModuleAccent" Color="#6AA5F8"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#2A4160"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#E6EAF0"/>
     <Style x:Key="ModuleTitle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="23"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
