@@ -8,7 +8,7 @@ namespace CityFoundation.Rendering;
 
 internal sealed class MeshPrimitives
 {
-    private sealed record TerrainPalette(Material Material, IReadOnlyDictionary<Color, Point> Coordinates);
+    private sealed record TerrainPalette(Material Material);
     private static readonly Lazy<TerrainPalette> Palette = new(CreatePalette);
     private readonly Dictionary<Color, List<Point3D>> groups = new();
     public int TriangleCount { get; private set; }
@@ -43,7 +43,8 @@ internal sealed class MeshPrimitives
             var positions = new Point3DCollection(); var uv = new PointCollection();
             foreach (var (color, points) in groups)
             {
-                var coordinate = Palette.Value.Coordinates[color];
+                int code = (color.R >> 3) << 11 | (color.G >> 2) << 5 | (color.B >> 3);
+                var coordinate = new Point(((code & 255) + .5) / 256, ((code >> 8) + .5) / 256);
                 for (int i = 0; i < points.Count; i += 3)
                 {
                     var a = points[i]; var b = points[i + 1]; var c = points[i + 2];
@@ -66,20 +67,17 @@ internal sealed class MeshPrimitives
     }
     private static TerrainPalette CreatePalette()
     {
-        // Preserve the exact terrain shades with one shared material instead of a draw per colour per patch.
-        var colors = new HashSet<Color> { Color.FromRgb(85, 151, 158) };
-        foreach (var color in new[] { Color.FromRgb(125, 153, 110), Color.FromRgb(159, 158, 140), Color.FromRgb(185, 178, 137), Color.FromRgb(168, 180, 127) })
-            for (int light = 0; light <= 128; light++) colors.Add(Shade(color, light / 64.0));
-        const int width = 1024; var pixels = new byte[width * 4]; var coordinates = new Dictionary<Color, Point>();
-        int index = 0;
-        foreach (var color in colors)
+        // A shared RGB565 atlas supports continuously blended biomes and water depths without material proliferation.
+        const int width = 256; var pixels = new byte[width * width * 4];
+        for (int code = 0; code < 65536; code++)
         {
-            int at = index * 4; pixels[at] = color.B; pixels[at + 1] = color.G; pixels[at + 2] = color.R; pixels[at + 3] = 255;
-            coordinates[color] = new((index + .5) / width, .5); index++;
+            int at = code * 4; pixels[at] = (byte)((code & 31) * 255 / 31);
+            pixels[at + 1] = (byte)(((code >> 5) & 63) * 255 / 63);
+            pixels[at + 2] = (byte)((code >> 11) * 255 / 31); pixels[at + 3] = 255;
         }
-        var bitmap = BitmapSource.Create(width, 1, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4); bitmap.Freeze();
+        var bitmap = BitmapSource.Create(width, width, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4); bitmap.Freeze();
         var brush = new ImageBrush(bitmap) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 1, 1) };
-        brush.Freeze(); var material = new DiffuseMaterial(brush); material.Freeze(); return new(material, coordinates);
+        brush.Freeze(); var material = new DiffuseMaterial(brush); material.Freeze(); return new(material);
     }
     public static Color Shade(Color color, double scale) => Color.FromRgb((byte)Math.Clamp(color.R * scale, 0, 255), (byte)Math.Clamp(color.G * scale, 0, 255), (byte)Math.Clamp(color.B * scale, 0, 255));
     public static List<TerrainPoint> ClipRectangle(TerrainFace face, double x0, double y0, double x1, double y1)

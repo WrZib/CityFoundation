@@ -6,6 +6,7 @@ public readonly record struct TerrainPoint(double X, double Y, double Height)
 {
     public static TerrainPoint Lerp(TerrainPoint a, TerrainPoint b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Height + (b.Height - a.Height) * t);
 }
+public readonly record struct TerrainPigment(byte R, byte G, byte B);
 public readonly record struct TerrainFace(TerrainPoint A, TerrainPoint B, TerrainPoint C)
 {
     public double Interpolate(double x, double y)
@@ -23,53 +24,27 @@ public readonly record struct TerrainFace(TerrainPoint A, TerrainPoint B, Terrai
     }
 }
 
-/// <summary>Source heights are read from the snapshot. Water depth is separated from a reconstructed horizontal lake level.</summary>
+/// <summary>Absolute bed/surface elevations for new worlds; a temporary graded display shoreline for legacy depth-only snapshots.</summary>
 public sealed class TerrainHeightField
 {
-    private const int WaterStep = 4;
     private readonly World world;
-    private readonly int columns, rows;
-    private readonly int[] waterBodies;
-    private readonly List<double> waterLevels = new();
+    public WaterTopology Water { get; }
+    private readonly bool absoluteWater;
+    private readonly double lowestWater, highestWater;
     private readonly Dictionary<(int X, int Y), (double Min, double Max, bool Water)> ranges = new();
     private const int SurfaceStep = 8;
     private readonly float[,] surface;
     private readonly bool[,] wetNodes;
+    private readonly uint[,] pigments;
     public double Width => world.TotalCellWidth - 1;
     public double Height => world.TotalCellHeight - 1;
     public double CellMeters => world.CellSizeMeters;
     public TerrainHeightField(World world, CancellationToken token = default)
     {
         this.world = world;
-        columns = (world.TotalCellWidth + WaterStep - 1) / WaterStep;
-        rows = (world.TotalCellHeight + WaterStep - 1) / WaterStep;
-        waterBodies = new int[columns * rows]; Array.Fill(waterBodies, -1);
-        for (int x = 0; x < columns; x++) for (int y = 0; y < rows; y++)
-                if (Cell(x * WaterStep, y * WaterStep).Terrain == TerrainType.Water) waterBodies[x * rows + y] = -2;
-        var queue = new Queue<int>();
-        for (int x = 0; x < columns; x++)
-        {
-            token.ThrowIfCancellationRequested();
-            for (int y = 0; y < rows; y++)
-            {
-                int start = x * rows + y; if (waterBodies[start] != -2) continue;
-                int id = waterLevels.Count; double level = double.PositiveInfinity;
-                queue.Enqueue(start); waterBodies[start] = id;
-                while (queue.TryDequeue(out int index))
-                {
-                    int cx = index / rows, cy = index % rows;
-                    Visit(cx - 1, cy); Visit(cx + 1, cy); Visit(cx, cy - 1); Visit(cx, cy + 1);
-                    void Visit(int nx, int ny)
-                    {
-                        if (nx < 0 || ny < 0 || nx >= columns || ny >= rows) return;
-                        int next = nx * rows + ny;
-                        if (waterBodies[next] == -2) { waterBodies[next] = id; queue.Enqueue(next); }
-                        else if (waterBodies[next] == -1) level = Math.Min(level, Cell(nx * WaterStep, ny * WaterStep).Height);
-                    }
-                }
-                waterLevels.Add(double.IsFinite(level) ? level - .25 : 0);
-            }
-        }
+        absoluteWater = world.WaterBodies.Count > 0; Water = new WaterTopology(world, token);
+        lowestWater = Water.Bodies.Select(b => (double)b.SurfaceHeight).DefaultIfEmpty(0).Min();
+        highestWater = Water.Bodies.Select(b => (double)b.SurfaceHeight).DefaultIfEmpty(0).Max();
         foreach (var tile in world.Tiles)
         {
             token.ThrowIfCancellationRequested();
@@ -86,7 +61,7 @@ public sealed class TerrainHeightField
             }
         }
         int sx = (world.TotalCellWidth - 1) / SurfaceStep + 2, sy = (world.TotalCellHeight - 1) / SurfaceStep + 2;
-        surface = new float[sx, sy]; wetNodes = new bool[sx, sy];
+        surface = new float[sx, sy]; wetNodes = new bool[sx, sy]; pigments = new uint[sx, sy];
         // Recover a continuous display surface from metre-rounded snapshots. This temporary
         // lattice suppresses quantization noise; stored heights and construction flags are untouched.
         Parallel.For(0, sx, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, x =>
@@ -101,6 +76,25 @@ public sealed class TerrainHeightField
                         total += SourceHeight(px + dx, py + dy); weight++;
                     }
                 surface[x, y] = (float)(total / weight);
+                double red = 0, green = 0, blue = 0, count = 0;
+                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+                    {
+                        var biome = Cell(px + dx * 8, py + dy * 8).Terrain;
+                        if (biome == TerrainType.Water) continue;
+                        var color = biome switch
+                        {
+                            TerrainType.Forest => new TerrainPigment(125, 153, 110),
+                            TerrainType.Hills => new TerrainPigment(163, 173, 124),
+                            TerrainType.Mountains => new TerrainPigment(159, 158, 140),
+                            _ => new TerrainPigment(168, 180, 127)
+                        };
+                        red += color.R; green += color.G; blue += color.B; count++;
+                    }
+                if (count == 0) { red = 190; green = 180; blue = 139; count = 1; }
+                red /= count; green /= count; blue /= count;
+                double shore = 1 - Library.Generation.TerrainGenerator.SmoothStep(2, 18, Water.DistanceToWater(px, py));
+                red += (190 - red) * shore; green += (180 - green) * shore; blue += (139 - blue) * shore;
+                pigments[x, y] = (uint)((int)red << 16 | (int)green << 8 | (int)blue);
             }
         });
     }
@@ -108,30 +102,36 @@ public sealed class TerrainHeightField
     {
         var range = ranges.GetValueOrDefault((x, y), (0, 0, false));
         double min = range.Min, max = range.Max;
-        if (range.Water) { min = Math.Min(min, waterLevels.Count == 0 ? -20 : waterLevels.Min() - 50); max = Math.Max(max, waterLevels.Count == 0 ? 0 : waterLevels.Max()); }
+        if (range.Water) { min = Math.Min(min, lowestWater - 100); max = Math.Max(max, highestWater); }
+        if (!absoluteWater && Water.Bodies.Count > 0) min = Math.Min(min, lowestWater);
         return double.IsFinite(min) && double.IsFinite(max) ? (min, max) : (0, 0);
     }
     public ChunkCell Cell(double x, double y) => world.GetCell(Math.Clamp((int)x, 0, (int)Width), Math.Clamp((int)y, 0, (int)Height)) ?? new(0, TerrainType.Plains, 0, true);
     public bool IsWater(double x, double y) => Cell(x, y).Terrain == TerrainType.Water;
-    public double WaterLevel(double x, double y)
+    public double WaterLevel(double x, double y) => Water.Level(x, y);
+    public TerrainPigment MaterialAt(double x, double y)
     {
-        int nx = Math.Clamp((int)x / WaterStep, 0, columns - 1), ny = Math.Clamp((int)y / WaterStep, 0, rows - 1);
-        for (int radius = 0; radius <= 2; radius++)
-            for (int dx = -radius; dx <= radius; dx++) for (int dy = -radius; dy <= radius; dy++)
-                {
-                    int xx = nx + dx, yy = ny + dy;
-                    if (xx >= 0 && yy >= 0 && xx < columns && yy < rows && waterBodies[xx * rows + yy] is >= 0 and var id) return waterLevels[id];
-                }
-        double bank = double.PositiveInfinity;
-        for (int dx = -8; dx <= 8; dx += 4) for (int dy = -8; dy <= 8; dy += 4)
-            { var cell = Cell(x + dx, y + dy); if (cell.Terrain != TerrainType.Water) bank = Math.Min(bank, cell.Height); }
-        return double.IsFinite(bank) ? bank - .25 : 0;
+        x = Math.Clamp(x, 0, Width); y = Math.Clamp(y, 0, Height);
+        int nx = (int)x / SurfaceStep, ny = (int)y / SurfaceStep;
+        double tx = (x - nx * SurfaceStep) / SurfaceStep, ty = (y - ny * SurfaceStep) / SurfaceStep;
+        byte Channel(int shift)
+        {
+            double Read(int a, int b) => (pigments[a, b] >> shift) & 255;
+            return (byte)Math.Round((Read(nx, ny) * (1 - tx) + Read(nx + 1, ny) * tx) * (1 - ty) +
+                (Read(nx, ny + 1) * (1 - tx) + Read(nx + 1, ny + 1) * tx) * ty);
+        }
+        return new(Channel(16), Channel(8), Channel(0));
     }
     public double SourceHeight(double x, double y)
     {
         x = Math.Clamp(x, 0, Width); y = Math.Clamp(y, 0, Height);
         int ix = (int)x, iy = (int)y; double tx = x - ix, ty = y - iy;
-        double Read(int px, int py) { var c = Cell(px, py); return c.Terrain == TerrainType.Water ? WaterLevel(px, py) - Math.Abs(c.Height) : c.Height; }
+        double Read(int px, int py)
+        {
+            var c = Cell(px, py);
+            if (absoluteWater) return c.Height;
+            return c.Terrain == TerrainType.Water ? WaterLevel(px, py) - Math.Abs(c.Height) : Water.GradeBank(px, py, c.Height);
+        }
         if (tx == 0 && ty == 0) return Read(ix, iy);
         return (Read(ix, iy) * (1 - tx) + Read(ix + 1, iy) * tx) * (1 - ty) + (Read(ix, iy + 1) * (1 - tx) + Read(ix + 1, iy + 1) * tx) * ty;
     }

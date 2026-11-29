@@ -68,6 +68,7 @@ public class WorldGenerator
                 .Chunks[localChunkX, localChunkY] = chunk;
         });
 
+        ShorelineGenerator.Apply(world, surface);
         new ResourceGenerator(seed).Generate(world);
 
         new HighwayGenerator().Generate(world, seed);

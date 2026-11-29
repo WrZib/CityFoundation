@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Library.Models;
 using Library.Construction;
 using Library.Population;
+using Library.Terrain;
 using CityFoundation.ViewModels;
 
 namespace CityFoundation.Rendering;
@@ -309,6 +310,7 @@ public class WorldMapRenderer : IDisposable
                 deposits.TryAdd(deposit.Id, deposit);
         }
 
+        var water = world.WaterBodies.Count == 0 ? null : await Task.Run(() => new WaterTopology(world, cancellationToken), cancellationToken);
         ResourceLayer resourceLayers = visibleResourceLayers;
         var tiles = Enumerable.Range(0, world.Width * world.Height)
             .Select(index => world.Tiles[index / world.Height, index % world.Height])
@@ -322,7 +324,7 @@ public class WorldMapRenderer : IDisposable
 
         await Parallel.ForEachAsync(tiles, options, async (tile, token) =>
         {
-            WriteableBitmap bitmap = CreateTileBitmap(tile, deposits, resourceLayers, token);
+            WriteableBitmap bitmap = CreateTileBitmap(tile, deposits, resourceLayers, token, water);
 
             await viewport.Dispatcher.InvokeAsync(() =>
             {
@@ -356,11 +358,11 @@ public class WorldMapRenderer : IDisposable
         WorldTile tile,
         IReadOnlyDictionary<int, ResourceDeposit> deposits,
         ResourceLayer resourceLayers,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, WaterTopology? water = null)
     {
         return PainterlyTerrain.CreateTile(currentWorld!, tile, cancellationToken, (color, cell, x, y) =>
             cell.ResourceDepositId != 0 && deposits.TryGetValue(cell.ResourceDepositId, out var deposit)
-                ? ApplyResourceDots(color, deposit, resourceLayers, x, y) : color, padding: 1);
+                ? ApplyResourceDots(color, deposit, resourceLayers, x, y) : color, padding: 1, water: water);
     }
 
 

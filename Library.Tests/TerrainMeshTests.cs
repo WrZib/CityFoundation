@@ -120,6 +120,18 @@ public class TerrainMeshTests(ITestOutputHelper output)
             viewport.Measure(new Size(1280, 800)); viewport.Arrange(new Rect(0, 0, 1280, 800));
             using var renderer = new WorldMapRenderer(viewport, content); var errors = new List<string>(); renderer.FeedbackRequested += (_, _, reason) => errors.Add(reason);
             var watch = Stopwatch.StartNew(); Complete(renderer.SetWorldAsync(world)); double initial = watch.Elapsed.TotalSeconds;
+            Assert.NotEmpty(world.WaterBodies);
+            double worstBank = 0; int shoreSamples = 0;
+            for (int x = 4; x < world.TotalCellWidth - 4; x += 4) for (int y = 4; y < world.TotalCellHeight - 4; y += 4)
+                {
+                    if (world.GetCell(x, y) is not { Terrain: TerrainType.Water } wet) continue;
+                    double level = renderer.MeshScene!.Field.WaterLevel(x, y); Assert.True(wet.Height <= level - .5);
+                    foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                        if (world.GetCell(x + dx, y + dy) is { Terrain: not TerrainType.Water } bank)
+                        { worstBank = Math.Max(worstBank, bank.Height - level); shoreSamples++; }
+                }
+            Assert.True(shoreSamples > 100); Assert.InRange(worstBank, 0, 2);
+            output.WriteLine($"Generated shoreline: {shoreSamples} sampled banks; maximum immediate dry-bank height above water {worstBank:F1} m.");
             renderer.FocusPosition(new(world.TotalCellWidth / 10.0, world.TotalCellHeight / 10.0), .3);
             Assert.Equal(0, renderer.MeshScene!.TerrainPatchBuildCount);
             var cameraWatch = Stopwatch.StartNew();
@@ -136,6 +148,9 @@ public class TerrainMeshTests(ITestOutputHelper output)
             output.WriteLine($"5x5 world: initial scene {initial:F2} s; overview {scene.OverviewTriangles} triangles; hill {scene.TerrainTriangles} visible triangles; hill rebuild {scene.LastBuildMilliseconds:F0} ms; approximation max {scene.MaximumVisibleError:F2} m.");
             var log = Environment.GetEnvironmentVariable("CITY_MESH_PERFORMANCE_LOG");
             if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, $"5x5: initial scene {initial:F2} s; hill {scene.TerrainTriangles} triangles; rebuild {scene.LastBuildMilliseconds:F0} ms; max error {scene.MaximumVisibleError:F2} m.\n");
+            var lake = world.WaterBodies.OrderBy(b => Math.Abs(b.SeedX - world.TotalCellWidth / 2) + Math.Abs(b.SeedY - world.TotalCellHeight / 2)).First();
+            renderer.FocusPosition(new(lake.SeedX / 5.0, lake.SeedY / 5.0), 8); Complete(renderer.WaitForTerrainAsync());
+            var lakeImage = new RenderTargetBitmap(1280, 800, 96, 96, PixelFormats.Pbgra32); lakeImage.Render(viewport); Save(lakeImage, "generated-lake-shore.png");
         });
     }
     [Fact]
@@ -206,6 +221,34 @@ public class TerrainMeshTests(ITestOutputHelper output)
             // A terrain view can be disposed with work in flight without modifying its replacement flat renderer.
             renderer.FocusPosition(new(160, 160), 9); Complete(renderer.SetTerrainMeshModeAsync(false));
             Complete(scene.WhenIdle); Assert.Null(renderer.MeshScene); Assert.Equal(Visibility.Visible, content.Visibility);
+        });
+    }
+    [Fact]
+    public void LegacyLakeGradesHighBanksAndIslandWithoutChangingSavedTerrain()
+    {
+        OnSta(() =>
+        {
+            var world = TestWorld.Create();
+            for (int x = 0; x < world.TotalCellWidth; x++) for (int y = 0; y < world.TotalCellHeight; y++)
+                {
+                    bool wet = x is > 240 and < 440 && y is > 240 and < 440 && !(x is > 320 and < 350 && y is > 320 and < 350);
+                    TestWorld.SetCell(world, x, y, wet ? new(-8, TerrainType.Water) : new(20 + x * .2f, TerrainType.Forest, 6, true));
+                }
+            var snapshot = world.GetCell(440, 340)!.Value; var field = new TerrainHeightField(world);
+            double level = field.WaterLevel(400, 340);
+            foreach (var p in new[] { (X: 440, Y: 340), (X: 349, Y: 335), (X: 335, Y: 349) })
+            {
+                Assert.InRange(field.SourceHeight(p.X, p.Y) - level, 0, 1.5);
+                Assert.InRange(field.GroundHeight(p.X, p.Y) - level, 0, 1.5);
+            }
+            Assert.Equal(snapshot, world.GetCell(440, 340)!.Value);
+            Assert.True(snapshot.Height - level > 20);
+            Assert.Equal(level, field.WaterLevel(250, 250));
+            var viewport = new Canvas { Width = 1100, Height = 760 }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(1100, 760)); viewport.Arrange(new Rect(0, 0, 1100, 760));
+            using var renderer = new WorldMapRenderer(viewport, content); Complete(renderer.SetWorldAsync(world));
+            renderer.FocusPosition(new(68, 68), 6); Complete(renderer.WaitForTerrainAsync());
+            var image = new RenderTargetBitmap(1100, 760, 96, 96, PixelFormats.Pbgra32); image.Render(viewport); Save(image, "legacy-lake-shore.png");
         });
     }
     private static World HillWorld()

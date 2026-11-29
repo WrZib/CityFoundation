@@ -12,7 +12,7 @@ namespace Library.Persistence;
 public sealed class WorldSaveService
 {
     private const int Magic = 0x43495459;
-    private const int Version = 2;
+    private const int Version = 3;
     private const int CellBytes = 7;
 
     public void Save(World world, string path)
@@ -20,6 +20,7 @@ public sealed class WorldSaveService
         ValidateDimensions(world.Width, world.Height);
         ValidateRoads(world);
         ValidateDeposits(world);
+        ValidateWater(world);
         CityStateValidator.Validate(world);
         string fullPath = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
@@ -48,26 +49,28 @@ public sealed class WorldSaveService
                 byte[] city = JsonSerializer.SerializeToUtf8Bytes(world.City);
                 if (city.Length > 16_000_000) throw new InvalidDataException("Слишком большой объём данных населения и транспорта.");
                 writer.Write(city.Length); writer.Write(city);
+                writer.Write(world.WaterBodies.Count);
+                foreach (var water in world.WaterBodies) { writer.Write(water.SeedX); writer.Write(water.SeedY); writer.Write(water.SurfaceHeight); }
                 var buffer = new byte[WorldChunk.Size * WorldChunk.Size * CellBytes];
                 for (int tx = 0; tx < world.Width; tx++)
-                for (int ty = 0; ty < world.Height; ty++)
-                for (int cx = 0; cx < WorldTile.ChunkCount; cx++)
-                for (int cy = 0; cy < WorldTile.ChunkCount; cy++)
-                {
-                    var chunk = world.Tiles[tx, ty]?.Chunks[cx, cy] ??
-                        throw new InvalidDataException("Мир содержит незаполненные участки.");
-                    for (int x = 0; x < WorldChunk.Size; x++)
-                    for (int y = 0; y < WorldChunk.Size; y++)
-                    {
-                        int at = (x * WorldChunk.Size + y) * CellBytes;
-                        var cell = chunk.Cells[x, y];
-                        BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(at), (short)cell.Height);
-                        buffer[at + 2] = (byte)cell.Terrain; buffer[at + 3] = (byte)cell.Slope;
-                        buffer[at + 4] = cell.IsBuildable ? (byte)1 : (byte)0;
-                        BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(at + 5), cell.ResourceDepositId);
-                    }
-                    writer.Write(buffer);
-                }
+                    for (int ty = 0; ty < world.Height; ty++)
+                        for (int cx = 0; cx < WorldTile.ChunkCount; cx++)
+                            for (int cy = 0; cy < WorldTile.ChunkCount; cy++)
+                            {
+                                var chunk = world.Tiles[tx, ty]?.Chunks[cx, cy] ??
+                                    throw new InvalidDataException("Мир содержит незаполненные участки.");
+                                for (int x = 0; x < WorldChunk.Size; x++)
+                                    for (int y = 0; y < WorldChunk.Size; y++)
+                                    {
+                                        int at = (x * WorldChunk.Size + y) * CellBytes;
+                                        var cell = chunk.Cells[x, y];
+                                        BinaryPrimitives.WriteInt16LittleEndian(buffer.AsSpan(at), (short)cell.Height);
+                                        buffer[at + 2] = (byte)cell.Terrain; buffer[at + 3] = (byte)cell.Slope;
+                                        buffer[at + 4] = cell.IsBuildable ? (byte)1 : (byte)0;
+                                        BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(at + 5), cell.ResourceDepositId);
+                                    }
+                                writer.Write(buffer);
+                            }
             }
             // Replace only after the entire new snapshot has been written successfully.
             File.Move(temporary, fullPath, overwrite: true);
@@ -118,30 +121,37 @@ public sealed class WorldSaveService
                 CityStateValidator.Validate(world);
             }
             else world.City.LastDemographyDate = world.Clock.Now.Date;
+            if (version >= 3)
+            {
+                int count = reader.ReadInt32();
+                if (count < 0 || count > 100000) throw new InvalidDataException("Некорректное число водоёмов.");
+                for (int i = 0; i < count; i++) world.WaterBodies.Add(new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadSingle()));
+            }
             var buffer = new byte[WorldChunk.Size * WorldChunk.Size * CellBytes];
             for (int tx = 0; tx < width; tx++)
-            for (int ty = 0; ty < height; ty++)
-            {
-                var tile = new WorldTile(tx, ty); world.Tiles[tx, ty] = tile;
-                for (int cx = 0; cx < WorldTile.ChunkCount; cx++)
-                for (int cy = 0; cy < WorldTile.ChunkCount; cy++)
+                for (int ty = 0; ty < height; ty++)
                 {
-                    reader.BaseStream.ReadExactly(buffer);
-                    var chunk = new WorldChunk(tx * WorldTile.ChunkCount + cx, ty * WorldTile.ChunkCount + cy);
-                    tile.Chunks[cx, cy] = chunk;
-                    for (int x = 0; x < WorldChunk.Size; x++)
-                    for (int y = 0; y < WorldChunk.Size; y++)
-                    {
-                        int at = (x * WorldChunk.Size + y) * CellBytes;
-                        if (buffer[at + 2] > (byte)TerrainType.Mountains || buffer[at + 3] > 90 || buffer[at + 4] > 1)
-                            throw new InvalidDataException("Повреждены данные рельефа.");
-                        chunk.Cells[x, y] = new ChunkCell(BinaryPrimitives.ReadInt16LittleEndian(buffer.AsSpan(at)),
-                            (TerrainType)buffer[at + 2], buffer[at + 3], buffer[at + 4] == 1)
-                        { ResourceDepositId = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(at + 5)) };
-                    }
+                    var tile = new WorldTile(tx, ty); world.Tiles[tx, ty] = tile;
+                    for (int cx = 0; cx < WorldTile.ChunkCount; cx++)
+                        for (int cy = 0; cy < WorldTile.ChunkCount; cy++)
+                        {
+                            reader.BaseStream.ReadExactly(buffer);
+                            var chunk = new WorldChunk(tx * WorldTile.ChunkCount + cx, ty * WorldTile.ChunkCount + cy);
+                            tile.Chunks[cx, cy] = chunk;
+                            for (int x = 0; x < WorldChunk.Size; x++)
+                                for (int y = 0; y < WorldChunk.Size; y++)
+                                {
+                                    int at = (x * WorldChunk.Size + y) * CellBytes;
+                                    if (buffer[at + 2] > (byte)TerrainType.Mountains || buffer[at + 3] > 90 || buffer[at + 4] > 1)
+                                        throw new InvalidDataException("Повреждены данные рельефа.");
+                                    chunk.Cells[x, y] = new ChunkCell(BinaryPrimitives.ReadInt16LittleEndian(buffer.AsSpan(at)),
+                                        (TerrainType)buffer[at + 2], buffer[at + 3], buffer[at + 4] == 1)
+                                    { ResourceDepositId = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(at + 5)) };
+                                }
+                        }
                 }
-            }
             if (reader.BaseStream.ReadByte() != -1) throw new InvalidDataException("Лишние данные в сохранении.");
+            ValidateWater(world);
             world.RebuildRoadNetwork();
             return world;
         }
@@ -155,6 +165,15 @@ public sealed class WorldSaveService
             throw new InvalidDataException("Недопустимый размер мира (не более 64 тайлов).");
     }
 
+    private static void ValidateWater(World world)
+    {
+        if (world.WaterBodies is null || world.WaterBodies.Count > 100000) throw new InvalidDataException("Некорректные данные водоёмов.");
+        var seeds = new HashSet<(int X, int Y)>();
+        foreach (var water in world.WaterBodies)
+            if (water == null || !float.IsFinite(water.SurfaceHeight) || water.SurfaceHeight is < -32768 or > 32767 ||
+                !seeds.Add((water.SeedX, water.SeedY)) || world.GetCell(water.SeedX, water.SeedY) is not { Terrain: TerrainType.Water })
+                throw new InvalidDataException("Некорректный уровень или координаты водоёма.");
+    }
     private static void ValidateRoads(World world)
     {
         var occupied = new HashSet<RoadCell>();

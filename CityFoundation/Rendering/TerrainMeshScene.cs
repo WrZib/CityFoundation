@@ -181,7 +181,7 @@ public sealed partial class TerrainMeshScene : IDisposable
             var a = Convert(face.A); var b = Convert(face.B); var c = Convert(face.C); var normal = Vector3D.CrossProduct(b - a, c - a); normal.Normalize(); if (normal.Y < 0) normal = -normal;
             var sun = new Vector3D(-.6, .65, -.46); sun.Normalize(); double light = .55 + .6 * Math.Max(0, Vector3D.DotProduct(normal, sun));
             double cx = (face.A.X + face.B.X + face.C.X) / 3, cy = (face.A.Y + face.B.Y + face.C.Y) / 3;
-            var cell = Field.Cell(cx, cy); var color = cell.Terrain switch { TerrainType.Forest => Color.FromRgb(125, 153, 110), TerrainType.Mountains => Color.FromRgb(159, 158, 140), TerrainType.Water => Color.FromRgb(185, 178, 137), _ => Color.FromRgb(168, 180, 127) };
+            var pigment = Field.MaterialAt(cx, cy); var color = Color.FromRgb(pigment.R, pigment.G, pigment.B);
             color = MeshPrimitives.Shade(color, Math.Round(light * 64) / 64); batch.Triangle(a, b, c, color); overviewBatch?.Triangle(a, b, c, color);
             TerrainPoint wet;
             if (Field.IsWater(face.A.X, face.A.Y)) wet = face.A;
@@ -194,7 +194,10 @@ public sealed partial class TerrainMeshScene : IDisposable
         }
         foreach (var face in water)
         {
-            var a = Convert(face.A); var b = Convert(face.B); var c = Convert(face.C); var color = Color.FromRgb(85, 151, 158);
+            var a = Convert(face.A); var b = Convert(face.B); var c = Convert(face.C);
+            double cx = (face.A.X + face.B.X + face.C.X) / 3, cy = (face.A.Y + face.B.Y + face.C.Y) / 3;
+            double depth = Math.Clamp((face.A.Height - Field.GroundHeight(cx, cy)) / 8, 0, 1);
+            var color = Color.FromRgb((byte)(116 - depth * 40), (byte)(175 - depth * 31), (byte)(177 - depth * 21));
             batch.Triangle(a, b, c, color); overviewBatch?.Triangle(a, b, c, color);
         }
         double low = mesh.MinimumHeight / MetersPerUnit, high = Math.Max(mesh.MaximumHeight, water.Count == 0 ? mesh.MaximumHeight : water.Max(f => f.A.Height)) / MetersPerUnit;

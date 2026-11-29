@@ -36,8 +36,10 @@ public class CityPersistenceTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public void VersionOneTerrainSnapshotsRemainReadable()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void VersionOneAndTwoTerrainSnapshotsRemainReadable(int version)
     {
         string path = Path.Combine(Path.GetTempPath(), "CityLegacy-" + Guid.NewGuid().ToString("N") + ".sav");
         try
@@ -45,9 +47,14 @@ public class CityPersistenceTests
             using (var zip = new GZipStream(File.Create(path), CompressionLevel.Fastest))
             using (var writer = new BinaryWriter(zip))
             {
-                writer.Write(0x43495459); writer.Write(1); writer.Write(42); writer.Write(1); writer.Write(1);
+                writer.Write(0x43495459); writer.Write(version); writer.Write(42); writer.Write(1); writer.Write(1);
                 writer.Write(TimeSpan.FromDays(3).Ticks); writer.Write(0L); writer.Write(2); writer.Write(true);
                 writer.Write(2); writer.Write(System.Text.Encoding.UTF8.GetBytes("[]")); writer.Write(0);
+                if (version >= 2)
+                {
+                    var city = new CityState { LastDemographyDate = GameClock.Epoch.AddDays(3) };
+                    byte[] data = JsonSerializer.SerializeToUtf8Bytes(city); writer.Write(data.Length); writer.Write(data);
+                }
                 var buffer = new byte[WorldChunk.Size * WorldChunk.Size * 7];
                 for (int i = 0; i < WorldTile.ChunkCount * WorldTile.ChunkCount; i++) writer.Write(buffer);
             }
