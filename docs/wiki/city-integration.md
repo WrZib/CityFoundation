@@ -1,4 +1,4 @@
-# Интеграция кадров, производства и транспорта с городом
+# Интеграция кадров и производства с городом
 
 ```mermaid
 flowchart TD
@@ -6,18 +6,10 @@ flowchart TD
     Build --> Workplace[CityBuilding Workplace]
     Build --> Site[Кадровая площадка]
     Build --> Factory[Текстильная фабрика]
-    Build --> Terminal[Аэропорт или морской порт]
     HR[PersonnelViewModel] --> Staff[PersonnelService]
     Card[TextileFactoryCardViewModel] --> Ops[Склад и заказы]
-    TerminalCard[TerminalWindow] --> Trips[ScheduledTransportService]
-    Trips --> Trip[ScheduledTransportTrip]
-    Trip --> Terminal
-    Trip --> Resident[Пассажиры]
     Site --> Staff
-    Clock[GameClock и SimulationEngine] --> Population[PopulationSystem]
-    Clock --> LongDistance[ScheduledTransportSystem]
-    LongDistance --> Trip
-    Population --> Resident
+    Clock[GameClock и SimulationEngine] --> Population[PopulationSystem и транспорт]
     Population --> Employment[Resident EmploymentRecord]
     Staff --> Employment
     Employment --> Attendance[Присутствие и роль работника]
@@ -28,7 +20,6 @@ flowchart TD
     Employment --> City[CityState]
     Staff --> City
     Factory --> City
-    Trip --> City
     City --> Save[WorldSaveService JSON версия 4]
 ```
 
@@ -36,13 +27,13 @@ flowchart TD
 
 Размещение фабрики предварительно проверяет возможность создания типового штата и использует те же проверки участка и дороги, что и обычное предприятие. При общем сносе каскад учитывает кадровое назначение и состояние текстиля. Хранилище дорог, граф поездок, алгоритмы перемещения и графические модели зданий общие.
 
-`CitySimulation.Create` регистрирует транспорт дальнего следования после HousingWear, Demography, Population, Transit и Traffic; текстильная система идёт после него. При обычной паузе расчёт останавливается. Явное продвижение игрового времени выполняется существующим `AdvanceGameTime`. Положение транспорта меняется по игровым часам, но не заставляет население пересчитывать назначения на каждом шаге.
+`CitySimulation.Create` регистрирует текстильную систему после HousingWear, Demography, Population, Transit и Traffic. При обычной паузе минутный расчёт останавливается. Явное продвижение игрового времени выполняется существующим `AdvanceGameTime`. Отраслевой прогресс не меняет общую ревизию карты.
 
 Окна читают снимки представления только при `IsReady`. При фоновой прокрутке, генерации, загрузке и сохранении команды заблокированы. Успешный `Attach` закрывает окна прежнего мира, ошибка чтения сохраняет мир и его окна. Снятие фабрики с карты делает её карточку недоступной для изменений. Таймеры и подписки WPF освобождаются при закрытии.
 
 ## Совместимость сохранений
 
-`PersonnelState`, `TextileState` и `ScheduledTransportState` входят в сериализуемый `CityState`. Ссылки — GUID, штатная позиция договора необязательна. Бинарная оболочка и её версия 4 сохраняются. Старые секции города без модульных полей получают пустые начальные значения. `CityStateValidator` перед записью и после чтения проверяет ссылки, лимиты, квалификацию, резервы, прогресс и пассажирские рейсы. Состояние сети дорог при этой проверке не требуется. Совокупный предел JSON города остаётся 16 000 000 байт. При повторной загрузке создаётся новый `World`.
+`PersonnelState` и `TextileState` входят в сериализуемый `CityState`. Ссылки — GUID, штатная позиция договора необязательна. Бинарная оболочка и её версия 4 сохраняются. Старые секции города без модульных полей получают пустые начальные значения. `CityStateValidator` перед записью и после чтения проверяет ссылки, лимиты, квалификацию, резервы и прогресс. Состояние сети дорог при этой проверке не требуется. Совокупный предел JSON города остаётся 16 000 000 байт. При повторной загрузке создаётся новый `World`.
 
 ## Проверка
 
