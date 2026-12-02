@@ -188,7 +188,7 @@ public sealed partial class TerrainMeshScene
             h = .12 + housing.Floors * .30;
             wall = MeshPrimitives.Shade(wall, 1 - housing.AppearanceStage * .13);
         }
-        b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
+        if (kind != BuildingKind.BusStop) b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
         if (kind == BuildingKind.Airport)
         {
             var runway = Color.FromRgb(79, 91, 96);
@@ -205,6 +205,20 @@ public sealed partial class TerrainMeshScene
             b.Box(-.37, -.04, .18, .01, .69, .73, crane, crane);
             b.Box(.13, -.03, .20, .00, .03, .70, crane, crane);
         }
+        else if (kind == BuildingKind.BusStop)
+        {
+            var frame = Color.FromRgb(55, 119, 142); var glass = Color.FromArgb(170, 119, 186, 195);
+            b.Box(-.29, -.10, .29, .10, .39, .44, frame, frame);
+            b.Box(-.27, -.08, -.25, -.04, .08, .39, glass, glass);
+            b.Box(-.27, .04, .25, .08, .08, .39, glass, glass);
+            b.Box(-.32, -.14, .32, .14, .42, .47, Color.FromRgb(56, 103, 116), Color.FromRgb(56, 103, 116));
+            b.Box(-.10, -.17, .10, -.13, .08, .10, Color.FromRgb(229, 184, 70), Color.FromRgb(229, 184, 70));
+        }
+        else if (kind == BuildingKind.TransitControlCenter)
+        {
+            b.Box(-.30, -.30, .30, .30, .62, .70, Color.FromRgb(138, 158, 162), Color.FromRgb(65, 101, 114));
+            b.Box(-.08, -.34, .08, .34, .70, .83, Color.FromRgb(229, 184, 70), Color.FromRgb(229, 184, 70));
+        }
         else if (kind == BuildingKind.Home && (housing == null || housing.Type == HousingType.Detached))
         {
             b.Quad(new(-.38, h, -.38), new(.38, h, -.38), new(.38, h + .24, 0), new(-.38, h + .24, 0), roof);
@@ -214,9 +228,9 @@ public sealed partial class TerrainMeshScene
             b.Box(-.16, -.06, -.07, .04, h, h + .28, wall, roof);
         }
         else if (kind == BuildingKind.Workplace) b.Box(.08, .05, .23, .2, h, h + .3, wall, roof);
-        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport)) b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
+        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter)) b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
         var window = Color.FromRgb(83, 119, 129);
-        for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
+        for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
             {
                 double at = -.25 + i * .19, y = .13 + floor * (housing != null ? .30 : .24);
                 b.Quad(new(at, y, .341), new(at + .09, y, .341), new(at + .09, y + .12, .341), new(at, y + .12, .341), window);
@@ -229,7 +243,7 @@ public sealed partial class TerrainMeshScene
             for (int i = 0; i < housing.AppearanceStage * 3; i++)
                 b.Quad(new(-.3 + i * .09, .04, .343), new(-.27 + i * .09, .04, .343),
                     new(-.22 + i * .09, .18, .343), new(-.25 + i * .09, .18, .343), Color.FromRgb(105, 98, 85));
-        if (kind is not (BuildingKind.Airport or BuildingKind.Seaport))
+        if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
             b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
         return b.Finish();
     }

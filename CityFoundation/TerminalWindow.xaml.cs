@@ -61,7 +61,9 @@ public partial class TerminalWindow : Window
                 world.RoadNetwork.FindShortestRoute(b.Entrance, terminal.Entrance, TravelMode.Pedestrian).Count > 0)
             .Select(b => b.Id).ToHashSet();
         var homeByHousehold = world.City.Households.ToDictionary(h => h.Id, h => h.HomeId);
-        var residents = world.City.Residents.Where(r => r.IsAlive && r.CurrentScheduledTripId == null && !reserved.Contains(r.Id) &&
+        var reservedBus = world.City.BusBookings.Where(b => b.Status is BusBookingStatus.Scheduled or BusBookingStatus.WalkingToStop or BusBookingStatus.WaitingAtStop or BusBookingStatus.Onboard)
+            .Select(b => b.ResidentId).ToHashSet();
+        var residents = world.City.Residents.Where(r => r.IsAlive && r.CurrentScheduledTripId == null && r.CurrentBusBookingId == null && !reserved.Contains(r.Id) && !reservedBus.Contains(r.Id) &&
                 homeByHousehold.TryGetValue(r.HouseholdId, out var homeId) && homeId is Guid home && connectedHomes.Contains(home))
             .OrderBy(r => r.Name).Select(r => new ResidentOption(r.Id, $"{r.Name}, {r.AgeAt(world.Clock.Now)} лет")).ToArray();
         Guid? prior = (ResidentSelector.SelectedItem as ResidentOption)?.Id;

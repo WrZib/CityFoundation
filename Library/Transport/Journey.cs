@@ -52,6 +52,26 @@ public sealed class BusLine
     public int NextStopIndex { get; set; }
     public double DwellSecondsRemaining { get; set; } = 30;
     public string Problem { get; set; } = "";
+    public bool UsesDailySchedule { get; set; }
+    public TimeSpan StartTime { get; set; } = TimeSpan.FromHours(6);
+    public int Direction { get; set; } = 1;
+    public int CurrentStopIndex { get; set; }
+    public List<int> StopDwellMinutes { get; set; } = new();
+    public DateTime? NextDepartureAt { get; set; }
+}
+
+public enum BusBookingStatus { Scheduled, WalkingToStop, WaitingAtStop, Onboard, Arrived, Cancelled }
+
+public sealed class BusPassengerBooking
+{
+    public Guid Id { get; set; }
+    public Guid LineId { get; set; }
+    public Guid ResidentId { get; set; }
+    public Guid BoardingStopId { get; set; }
+    public Guid DestinationStopId { get; set; }
+    public DateTime BoardAt { get; set; }
+    public DateTime WalkStartsAt { get; set; }
+    public BusBookingStatus Status { get; set; }
 }
 
 public sealed record RouteResult(IReadOnlyList<RoadCell> Cells, double DistanceMeters, double EstimatedSeconds);

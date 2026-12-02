@@ -33,7 +33,7 @@ public sealed class PopulationSystem : ISimulationSystem
         var occupiedSeats = new HashSet<Guid>();
         foreach (var person in city.Residents.Where(p => p.IsAlive))
         {
-            if (person.CurrentScheduledTripId != null)
+            if (person.CurrentScheduledTripId != null || person.CurrentBusBookingId != null)
             {
                 if (person.Education.SchoolId is { } schoolId && CityBuildingService.Find(world, schoolId) is { } activeSchool)
                     occupiedSchools[schoolId] = occupiedSchools.GetValueOrDefault(schoolId) + 1;
@@ -69,7 +69,7 @@ public sealed class PopulationSystem : ISimulationSystem
                 person.Employment = null;
             else occupiedJobs[job.Id] = occupiedJobs.GetValueOrDefault(job.Id) + 1;
         }
-        foreach (var person in city.Residents.Where(p => p.IsAlive && p.CurrentScheduledTripId == null))
+        foreach (var person in city.Residents.Where(p => p.IsAlive && p.CurrentScheduledTripId == null && p.CurrentBusBookingId == null))
         {
             int age = person.AgeAt(world.Clock.Now);
             var homeId = city.Households.FirstOrDefault(h => h.Id == person.HouseholdId)?.HomeId;
@@ -130,7 +130,7 @@ public sealed class PopulationSystem : ISimulationSystem
 
     private void UpdateResident(World world, Resident person, TimeSpan elapsed)
     {
-        if (person.CurrentScheduledTripId != null) return;
+        if (person.CurrentScheduledTripId != null || person.CurrentBusBookingId != null) return;
         bool allowBus = true;
         var family = world.City.Households.FirstOrDefault(h => h.Id == person.HouseholdId);
         Guid? destination = family?.HomeId;

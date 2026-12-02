@@ -64,7 +64,8 @@ public static class ScheduledTransportService
         if (departureAt <= world.Clock.Now || departureAt < Simulation.GameClock.Epoch)
             throw new InvalidOperationException("Выберите дату и время позже текущего игрового времени.");
         var route = BuildRoute(world, origin, destination, mode);
-        if (person.CurrentScheduledTripId != null || city.ScheduledTransport.Trips.Any(t =>
+        if (person.CurrentScheduledTripId != null || person.CurrentBusBookingId != null || city.BusBookings.Any(b => b.ResidentId == residentId &&
+            b.Status is BusBookingStatus.Scheduled or BusBookingStatus.WalkingToStop or BusBookingStatus.WaitingAtStop or BusBookingStatus.Onboard) || city.ScheduledTransport.Trips.Any(t =>
             t.PassengerIds.Contains(residentId) && t.Status == ScheduledTransportStatus.Scheduled))
             throw new InvalidOperationException("У жителя уже назначен транспортный рейс.");
 

@@ -20,7 +20,7 @@ public static class StylizedArt
             double height = kind == BuildingKind.Home ? .38 + (variant % 2) * .18 : kind == BuildingKind.Workplace ? .46 : .67;
             if (housing != null) { height = .12 + housing.Floors * .30; wall = Shade(wall, 1 - housing.AppearanceStage * .13); }
             Quad(dc, Brush(66, 75, 63, 44), new(-.23, -.15), new(.53, -.15), new(.53, .55), new(-.23, .55));
-            Box(dc, -.34, -.34, .34, .34, height, wall, roof);
+            if (kind != BuildingKind.BusStop) Box(dc, -.34, -.34, .34, .34, height, wall, roof);
             if (kind == BuildingKind.Airport)
             {
                 Polygon(dc, Brush(79, 91, 96), P(-.43, -.40, .004), P(-.23, -.40, .004), P(-.23, .39, .004), P(-.43, .39, .004));
@@ -35,6 +35,19 @@ public static class StylizedArt
                 Box(dc, -.06, -.06, .01, .02, .72, Color.FromRgb(174, 137, 83), Color.FromRgb(174, 137, 83));
                 Polygon(dc, Brush(197, 149, 83), P(-.34, -.04, .72), P(-.34, .00, .72), P(.19, .00, .40), P(.19, -.04, .40));
                 Polygon(dc, Brush(197, 149, 83), P(.14, .00, .40), P(.23, .00, .40), P(.23, .14, .05), P(.14, .14, .05));
+            }
+            else if (kind == BuildingKind.BusStop)
+            {
+                var shelter = Brush(55, 119, 142); var glass = Brush(119, 186, 195, 175);
+                Box(dc, -.27, -.10, .27, .02, .10, Color.FromRgb(55, 119, 142), Color.FromRgb(55, 119, 142));
+                Polygon(dc, glass, P(-.24, -.09, .11), P(.24, -.09, .11), P(.24, -.09, .42), P(-.24, -.09, .42));
+                Polygon(dc, Brush(56, 103, 116), P(-.30, -.15, .41), P(.30, -.15, .41), P(.30, .15, .41), P(-.30, .15, .41));
+                dc.DrawEllipse(Brush(229, 184, 70), null, new Point(0, -.06), .12, .12);
+            }
+            else if (kind == BuildingKind.TransitControlCenter)
+            {
+                Box(dc, -.30, -.30, .30, .30, .62, Color.FromRgb(138, 158, 162), Color.FromRgb(65, 101, 114));
+                Polygon(dc, Brush(229, 184, 70), P(-.13, -.34, .63), P(.13, -.34, .63), P(.13, .34, .63), P(-.13, .34, .63));
             }
             else if (kind == BuildingKind.Home && (housing == null || housing.Type == HousingType.Detached))
             {
@@ -51,7 +64,7 @@ public static class StylizedArt
             }
             else
                 Box(dc, -.11, -.11, .11, .11, height + .17, Shade(wall, 1.06), roof, height);
-            for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport) && floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
+            for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
             for (int i = 0; i < 3; i++)
             {
                 double at = -.25 + i * .19, z = .13 + floor * (housing != null ? .30 : .24);
@@ -65,7 +78,7 @@ public static class StylizedArt
                 for (int i = 0; i < housing.AppearanceStage * 3; i++)
                     Polygon(dc, Brush(105, 98, 85), P(-.3 + i * .09, .346, .04),
                         P(-.27 + i * .09, .346, .04), P(-.22 + i * .09, .346, .18));
-            if (kind is not (BuildingKind.Airport or BuildingKind.Seaport))
+            if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
                 Polygon(dc, Brush(108, 94, 77), P(-.05, .35, 0), P(.05, .35, 0), P(.05, .35, .19), P(-.05, .35, .19));
             dc.Pop();
         }
