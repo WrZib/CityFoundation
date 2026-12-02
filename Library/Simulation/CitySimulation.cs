@@ -1,7 +1,8 @@
-using Library.Models;
+﻿using Library.Models;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
+using Library.Industry;
 
 namespace Library.Simulation;
 

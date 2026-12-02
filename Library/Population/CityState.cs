@@ -1,6 +1,7 @@
-using Library.Models;
+﻿using Library.Models;
 using Library.Personnel;
 using Library.Textile;
+using Library.Industry;
 using Library.Transport;
 using System.Text.Json.Serialization;
 
@@ -9,8 +10,10 @@ namespace Library.Population;
 public enum Sex { Female, Male }
 public enum EducationLevel { None, Secondary, Vocational, Higher }
 public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport }
+public enum BuildingKind { Home, Workplace, School, College, University }
 public enum CommutePreference { Walk, Car, Bus }
 public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity, Flying, Sailing }
+public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity }
 
 public readonly record struct MapPosition(double X, double Y)
 {
@@ -117,6 +120,7 @@ public sealed class CityState
 {
     public PersonnelState Personnel { get; set; } = new();
     public TextileState Textile { get; set; } = new();
+    public IndustryState Industry { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();
