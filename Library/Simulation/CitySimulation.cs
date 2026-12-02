@@ -15,6 +15,7 @@ public static class CitySimulation
         engine.AddSystem(new PopulationSystem());
         engine.AddSystem(new TransitSystem());
         engine.AddSystem(new TrafficSystem());
+        engine.AddSystem(new ScheduledTransportSystem());
         engine.AddSystem(new TextileProductionSystem());
         return engine;
     }

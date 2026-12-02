@@ -12,9 +12,10 @@ internal static class CityStateValidator
     {
         var city = world.City;
         if (city is null || city.Buildings is null || city.Residents is null || city.Households is null ||
-            city.Vehicles is null || city.BusLines is null || city.Events is null || city.Demography is null) Fail();
+            city.Vehicles is null || city.BusLines is null || city.Events is null || city.Demography is null ||
+            city.ScheduledTransport is null || city.ScheduledTransport.Trips is null) Fail();
         if (city!.Residents.Count > 20000 || city.Buildings.Count > 10000 || city.Households.Count > 10000 ||
-            city.Vehicles.Count > 10000 || city.BusLines.Count > 1000 || city.Events.Count > 100 ||
+            city.Vehicles.Count > 10000 || city.BusLines.Count > 1000 || city.Events.Count > 100 || city.ScheduledTransport.Trips.Count > 10000 ||
             city.LastDemographyDate > world.Clock.Now.Date || city.LastHousingWearDate > world.Clock.Now.Date ||
             city.LastHousingWearDate < Library.Simulation.GameClock.Epoch || city.Births < 0 || city.Deaths < 0) Fail();
         var settings = city.Demography;
@@ -27,6 +28,7 @@ internal static class CityStateValidator
         Unique(city.Households.Select(h => h?.Id ?? Guid.Empty));
         Unique(city.Vehicles.Select(v => v?.Id ?? Guid.Empty));
         Unique(city.BusLines.Select(l => l?.Id ?? Guid.Empty));
+        Unique(city.ScheduledTransport.Trips.Select(t => t?.Id ?? Guid.Empty));
         var buildingIds = city.Buildings.ToDictionary(b => b.Id);
         var people = city.Residents.ToDictionary(r => r.Id);
         var families = city.Households.ToDictionary(h => h.Id);
@@ -78,6 +80,9 @@ internal static class CityStateValidator
                 vehicle.PassengerIds is null || vehicle.OwnerResidentId != person.Id && !vehicle.PassengerIds.Contains(person.Id))) Fail();
             if (person.Employment is { } job && (job.WorkplaceId == Guid.Empty || job.DaysWorked < 0)) Fail();
             ValidateJourney(person.Journey);
+            if (person.CurrentScheduledTripId is { } tripId &&
+                (!city.ScheduledTransport.Trips.Any(t => t.Id == tripId && t.Status == ScheduledTransportStatus.InTransit && t.PassengerIds.Contains(person.Id)) ||
+                 person.Activity is not (ResidentActivity.Flying or ResidentActivity.Sailing))) Fail();
         }
         foreach (var vehicle in city.Vehicles)
         {
@@ -96,6 +101,28 @@ internal static class CityStateValidator
                 line.StopBuildingIds is null || line.StopBuildingIds.Count > 1000 ||
                 line.StopBuildingIds.Distinct().Count() != line.StopBuildingIds.Count || line.NextStopIndex < 0 ||
                 !double.IsFinite(line.DwellSecondsRemaining)) Fail();
+        }
+        foreach (var trip in city.ScheduledTransport.Trips)
+        {
+            int capacity = trip.Mode == ScheduledTransportMode.Air ? ScheduledTransportService.PlaneCapacity : ScheduledTransportService.ShipCapacity;
+            var from = buildingIds.GetValueOrDefault(trip.OriginTerminalId);
+            var to = buildingIds.GetValueOrDefault(trip.DestinationTerminalId);
+            if (!Enum.IsDefined(trip.Mode) || !Enum.IsDefined(trip.Status) || trip.PassengerIds is null ||
+                trip.PassengerIds.Count == 0 || trip.PassengerIds.Count > capacity || trip.PassengerIds.Distinct().Count() != trip.PassengerIds.Count ||
+                trip.PassengerIds.Any(id => !people.ContainsKey(id)) || trip.OriginTerminalId == trip.DestinationTerminalId ||
+                trip.Status is not (ScheduledTransportStatus.Cancelled or ScheduledTransportStatus.Arrived) && (from is null || to is null) ||
+                from != null && from.Kind != ScheduledTransportService.TerminalKind(trip.Mode) ||
+                to != null && to.Kind != ScheduledTransportService.TerminalKind(trip.Mode) ||
+                trip.DepartureAt < Library.Simulation.GameClock.Epoch || trip.ArrivalAt <= trip.DepartureAt ||
+                trip.Route is null || trip.Route.Count is < 2 or > 100000 || trip.Route.Any(position => !Position(position)) ||
+                !Position(trip.Position)) Fail();
+            foreach (var passengerId in trip.PassengerIds)
+            {
+                var passenger = people[passengerId];
+                if (trip.Status == ScheduledTransportStatus.InTransit &&
+                    (!passenger.IsAlive || passenger.CurrentScheduledTripId != trip.Id)) Fail();
+                if (trip.Status != ScheduledTransportStatus.InTransit && passenger.CurrentScheduledTripId == trip.Id) Fail();
+            }
         }
         foreach (var entry in city.Events)
             if (entry is null || entry.Message is null || entry.Message.Length > 2048) Fail();

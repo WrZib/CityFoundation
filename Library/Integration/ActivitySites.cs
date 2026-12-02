@@ -18,7 +18,8 @@ public sealed class ActivitySiteRegistry
     private readonly List<IActivitySiteProvider> providers = new();
     public void Register(IActivitySiteProvider provider) => providers.Add(provider ?? throw new ArgumentNullException(nameof(provider)));
 
-    public IEnumerable<ActivitySite> GetSites(World world) => world.City.Buildings.Select(b =>
+    public IEnumerable<ActivitySite> GetSites(World world) => world.City.Buildings
+        .Where(b => b.Kind is not (BuildingKind.Airport or BuildingKind.Seaport)).Select(b =>
         new ActivitySite(b.Id, b.Name, b.Kind == BuildingKind.Home ? ActivitySiteKind.Home :
             b.Kind == BuildingKind.Workplace ? ActivitySiteKind.Work : ActivitySiteKind.Education, b.Entrance, b.Capacity))
         .Concat(providers.SelectMany(p => p.GetSites(world))).DistinctBy(s => s.Id);

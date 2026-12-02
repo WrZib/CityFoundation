@@ -79,7 +79,8 @@ public sealed class CityMapLayer : FrameworkElement
         foreach (var person in world.City.Residents)
         {
             if (person.Id == selectedResident) selectedPerson = person;
-            if (!person.IsAlive || person.CurrentVehicleId != null ||
+            if (!person.IsAlive || person.CurrentVehicleId != null || person.CurrentScheduledTripId != null ||
+                person.Activity is ResidentActivity.Flying or ResidentActivity.Sailing ||
                 person.Activity is not (ResidentActivity.Walking or ResidentActivity.WaitingForBus or ResidentActivity.Blocked) && person.Id != selectedResident) continue;
             var heading = Heading(person.Journey);
             UpdateActor(person.Id, person.Position, heading.X, heading.Y, person.Activity == ResidentActivity.Blocked ? ActorKind.BlockedPerson : ActorKind.Person, seconds);
@@ -91,6 +92,14 @@ public sealed class CityMapLayer : FrameworkElement
             bool blocked = vehicle.Journey?.Status == JourneyStatus.Blocked;
             UpdateActor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY,
                 vehicle.Kind == VehicleKind.Bus ? blocked ? ActorKind.BlockedBus : ActorKind.Bus : blocked ? ActorKind.BlockedCar : ActorKind.Car, seconds);
+        }
+        foreach (var trip in world.City.ScheduledTransport.Trips.Where(t => t.Status == ScheduledTransportStatus.InTransit))
+        {
+            var origin = world.City.Buildings.FirstOrDefault(b => b.Id == trip.OriginTerminalId);
+            var destination = world.City.Buildings.FirstOrDefault(b => b.Id == trip.DestinationTerminalId);
+            if (origin is null || destination is null) continue;
+            int dx = Math.Sign(destination.Cell.X - origin.Cell.X), dy = Math.Sign(destination.Cell.Y - origin.Cell.Y);
+            UpdateActor(trip.Id, trip.Position, dx, dy, trip.Mode == ScheduledTransportMode.Air ? ActorKind.Aircraft : ActorKind.Ship, seconds);
         }
         foreach (var actor in actors.Values)
             if (actor.Generation != generation && actor.Visual.Opacity != 0) actor.Visual.Opacity = 0;
@@ -147,7 +156,8 @@ public sealed class CityMapLayer : FrameworkElement
             actor.Kind = kind; actor.Dx = dx; actor.Dy = dy;
             if (!actorSprites.TryGetValue((kind, dx, dy), out var sprite))
                 actorSprites[(kind, dx, dy)] = sprite = StylizedArt.Actor(kind is ActorKind.Person or ActorKind.BlockedPerson,
-                    kind is ActorKind.Bus or ActorKind.BlockedBus, kind is ActorKind.BlockedPerson or ActorKind.BlockedCar or ActorKind.BlockedBus, dx, dy, cellPixels);
+                    kind is ActorKind.Bus or ActorKind.BlockedBus, kind is ActorKind.BlockedPerson or ActorKind.BlockedCar or ActorKind.BlockedBus,
+                    dx, dy, cellPixels, kind == ActorKind.Aircraft, kind == ActorKind.Ship);
             using var dc = actor.Visual.RenderOpen(); dc.DrawDrawing(sprite);
         }
         double target = Math.Atan2(dy, dx) * 180 / Math.PI;
@@ -156,7 +166,7 @@ public sealed class CityMapLayer : FrameworkElement
         double offset = (kind is ActorKind.Person or ActorKind.BlockedPerson ? .24 : .0875) * cellPixels;
         double radians = actor.Angle * Math.PI / 180;
         actor.Translation.X = position.X * cellPixels - Math.Sin(radians) * offset;
-        actor.Translation.Y = position.Y * cellPixels + Math.Cos(radians) * offset;
+        actor.Translation.Y = position.Y * cellPixels + Math.Cos(radians) * offset - (kind == ActorKind.Aircraft ? .72 * cellPixels : 0);
         actor.Depth = actor.Translation.X + actor.Translation.Y;
         actor.Visual.Opacity = 1;
     }
@@ -178,7 +188,7 @@ public sealed class CityMapLayer : FrameworkElement
     private Point Point(MapPosition position) => new(position.X * cellPixels, position.Y * cellPixels);
     private Point Center(RoadCell cell) => new((cell.X + .5) * cellPixels, (cell.Y + .5) * cellPixels);
     private Pen Pen(Brush brush, double width) { var pen = new Pen(brush, width * cellPixels); pen.Freeze(); return pen; }
-    private enum ActorKind { None, Person, BlockedPerson, Car, BlockedCar, Bus, BlockedBus }
+    private enum ActorKind { None, Person, BlockedPerson, Car, BlockedCar, Bus, BlockedBus, Aircraft, Ship }
     private class SceneItem
     {
         public DrawingVisual Visual { get; } = new();
