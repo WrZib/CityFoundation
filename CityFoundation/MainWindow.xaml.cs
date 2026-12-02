@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         initialWorld = world;
         DataContext = viewModel;
         viewModel.CityChanged += () =>
-        { if (viewModel.IsReady) renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); };
+        { if (viewModel.IsReady) { renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); terminalWindow?.RefreshFromCity(); } };
         viewModel.FocusCityRequested += () => renderer?.FocusCity();
         viewModel.FocusResidentRequested += position => renderer?.FocusPosition(position);
         Closed += (_, _) => { CompositionTarget.Rendering -= OnRendering; elapsed.Stop(); renderer?.Dispose(); };
@@ -119,6 +119,7 @@ public partial class MainWindow : Window
     {
         housingCard?.Close(); housingCard = null;
         housingBrowser?.Close(); housingBrowser = null;
+        terminalWindow?.Close(); terminalWindow = null;
         viewModel.Status = "Отрисовка карты...";
         await renderer!.SetWorldAsync(viewModel.World!);
         if (viewModel.World!.City.Buildings.Count > 0) renderer.FocusCity();
@@ -277,7 +278,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -318,6 +319,8 @@ public partial class MainWindow : Window
         "BUILD_School" => "Школа · 30 мест",
         "BUILD_College" => "Колледж · 30 мест",
         "BUILD_University" => "Университет · 30 мест",
+        "BUILD_Airport" => "Построить аэропорт",
+        "BUILD_Seaport" => "Построить морской порт",
         "BUILD_Erase" => "Снести здание",
         "POP_Settle" => "Заселить семью",
         "POP_Demo" => "Демонстрационный район",
@@ -403,12 +406,28 @@ public partial class MainWindow : Window
     private PersonnelWindow? personnelWindow;
     private TextileFactoryListWindow? textileList;
     private TextileFactoryCardWindow? textileCard;
+    private TerminalWindow? terminalWindow;
 
     private void OpenBuildingCard(Guid id)
     {
         if (!viewModel.EnsureReady("Выбор здания")) return;
-        if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
+        var building = viewModel.World!.City.Buildings.FirstOrDefault(b => b.Id == id);
+        if (building?.Kind is BuildingKind.Airport or BuildingKind.Seaport) OpenTerminal(id);
+        else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
         else OpenHousingCard(id);
+    }
+
+    private void OpenTerminal(Guid id)
+    {
+        if (!viewModel.EnsureReady("Открытие транспортного терминала")) return;
+        if (terminalWindow != null)
+        {
+            if (terminalWindow.DataContext is Guid existing && existing == id) { terminalWindow.Activate(); return; }
+            terminalWindow.Close();
+        }
+        terminalWindow = new TerminalWindow(this, viewModel, id) { DataContext = id };
+        terminalWindow.Closed += (_, _) => terminalWindow = null;
+        terminalWindow.Show();
     }
 
     private void OpenPersonnel(Guid? organizationId = null)
@@ -518,6 +537,7 @@ public partial class MainWindow : Window
         "Nature" => "Природа",
         "Population" => "Население",
         "Economy" => "Экономика",
+        "Transport" => "Морской и воздушный транспорт",
         _ => tag
     };
 
@@ -530,6 +550,7 @@ public partial class MainWindow : Window
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Bus", "POP_Personnel" },
+        "Transport" => new[] { "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
         _ => Array.Empty<string>()
     };

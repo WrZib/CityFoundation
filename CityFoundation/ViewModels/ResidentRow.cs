@@ -29,7 +29,8 @@ public sealed class ResidentRow(Resident resident) : INotifyPropertyChanged
         ResidentActivity.Walking => "Идёт пешком", ResidentActivity.Driving => "В автомобиле",
         ResidentActivity.WaitingForBus => "Ждёт автобус", ResidentActivity.RidingBus => "В автобусе",
         ResidentActivity.Blocked => "Нет пути", ResidentActivity.Retired => "На пенсии", ResidentActivity.Unemployed => "Без работы",
-        ResidentActivity.Deceased => "Умер", ResidentActivity.WaitingForActivity => "Ждёт начала", _ => "—"
+        ResidentActivity.Deceased => "Умер", ResidentActivity.WaitingForActivity => "Ждёт начала",
+        ResidentActivity.Flying => "В самолёте", ResidentActivity.Sailing => "На судне", _ => "—"
     };
     public static string EducationTitle(EducationLevel level) => level switch
     { EducationLevel.None => "Нет", EducationLevel.Secondary => "Среднее", EducationLevel.Vocational => "Профессиональное", _ => "Высшее" };

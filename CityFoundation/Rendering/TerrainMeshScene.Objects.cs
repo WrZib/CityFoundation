@@ -20,7 +20,7 @@ public sealed partial class TerrainMeshScene
         if (BuildingsTransparent == transparent) return;
         BuildingsTransparent = transparent; cityRevision = -1; RebuildBuildings();
     }
-    private readonly Dictionary<(bool Person, bool Bus, bool Blocked), Model3DGroup> actorModels = new();
+    private readonly Dictionary<(bool Person, bool Bus, bool Blocked, bool Aircraft, bool Ship), Model3DGroup> actorModels = new();
     private readonly Dictionary<Guid, ActorNode> actors = new();
     private readonly List<(RoadCell Cell, Rect3D Box)> buildingBoxes = new();
     private sealed class ActorNode
@@ -189,7 +189,23 @@ public sealed partial class TerrainMeshScene
             wall = MeshPrimitives.Shade(wall, 1 - housing.AppearanceStage * .13);
         }
         b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
-        if (kind == BuildingKind.Home && (housing == null || housing.Type == HousingType.Detached))
+        if (kind == BuildingKind.Airport)
+        {
+            var runway = Color.FromRgb(79, 91, 96);
+            b.Box(-.46, -.40, -.23, .40, .004, .018, runway, runway);
+            for (double z = -.34; z < .34; z += .20) b.Box(-.35, z, -.33, z + .10, .02, .024, Color.FromRgb(232, 224, 192), Color.FromRgb(232, 224, 192));
+            b.Box(.12, -.10, .29, .10, .02, .79, Color.FromRgb(205, 211, 199), Color.FromRgb(80, 119, 133));
+            b.Box(.105, -.115, .305, .115, .70, .81, Color.FromRgb(80, 119, 133), Color.FromRgb(80, 119, 133));
+        }
+        else if (kind == BuildingKind.Seaport)
+        {
+            var pier = Color.FromRgb(102, 120, 122); var crane = Color.FromRgb(195, 149, 83);
+            b.Box(-.45, -.40, -.25, .40, .008, .035, pier, pier);
+            b.Box(-.08, -.04, -.02, .03, .03, .72, crane, crane);
+            b.Box(-.37, -.04, .18, .01, .69, .73, crane, crane);
+            b.Box(.13, -.03, .20, .00, .03, .70, crane, crane);
+        }
+        else if (kind == BuildingKind.Home && (housing == null || housing.Type == HousingType.Detached))
         {
             b.Quad(new(-.38, h, -.38), new(.38, h, -.38), new(.38, h + .24, 0), new(-.38, h + .24, 0), roof);
             b.Quad(new(-.38, h + .24, 0), new(.38, h + .24, 0), new(.38, h, .38), new(-.38, h, .38), MeshPrimitives.Shade(roof, .77));
@@ -198,9 +214,9 @@ public sealed partial class TerrainMeshScene
             b.Box(-.16, -.06, -.07, .04, h, h + .28, wall, roof);
         }
         else if (kind == BuildingKind.Workplace) b.Box(.08, .05, .23, .2, h, h + .3, wall, roof);
-        else b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
+        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport)) b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
         var window = Color.FromRgb(83, 119, 129);
-        for (int floor = 0; floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
+        for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
             {
                 double at = -.25 + i * .19, y = .13 + floor * (housing != null ? .30 : .24);
                 b.Quad(new(at, y, .341), new(at + .09, y, .341), new(at + .09, y + .12, .341), new(at, y + .12, .341), window);
@@ -213,7 +229,8 @@ public sealed partial class TerrainMeshScene
             for (int i = 0; i < housing.AppearanceStage * 3; i++)
                 b.Quad(new(-.3 + i * .09, .04, .343), new(-.27 + i * .09, .04, .343),
                     new(-.22 + i * .09, .18, .343), new(-.25 + i * .09, .18, .343), Color.FromRgb(105, 98, 85));
-        b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
+        if (kind is not (BuildingKind.Airport or BuildingKind.Seaport))
+            b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
         return b.Finish();
     }
     public void RefreshCity(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
@@ -223,10 +240,20 @@ public sealed partial class TerrainMeshScene
         bool natureDirty = cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision;
         RebuildRoads(); RebuildBuildings(); if (natureDirty) RebuildNature(); actorGeneration++;
         foreach (var person in world.City.Residents)
-            if (person.IsAlive && person.CurrentVehicleId == null && (person.Activity is ResidentActivity.Walking or ResidentActivity.WaitingForBus or ResidentActivity.Blocked || person.Id == selectedResident))
+            if (person.IsAlive && person.CurrentVehicleId == null && person.CurrentScheduledTripId == null &&
+                person.Activity is not (ResidentActivity.Flying or ResidentActivity.Sailing) &&
+                (person.Activity is ResidentActivity.Walking or ResidentActivity.WaitingForBus or ResidentActivity.Blocked || person.Id == selectedResident))
                 Actor(person.Id, person.Position, 1, 0, true, false, person.Activity == ResidentActivity.Blocked);
         foreach (var vehicle in world.City.Vehicles)
             if (vehicle.IsOnRoad || vehicle.Kind == VehicleKind.Bus) Actor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY, false, vehicle.Kind == VehicleKind.Bus, vehicle.Journey?.Status == JourneyStatus.Blocked);
+        foreach (var trip in world.City.ScheduledTransport.Trips.Where(t => t.Status == ScheduledTransportStatus.InTransit))
+        {
+            var origin = world.City.Buildings.FirstOrDefault(b => b.Id == trip.OriginTerminalId);
+            var destination = world.City.Buildings.FirstOrDefault(b => b.Id == trip.DestinationTerminalId);
+            if (origin is null || destination is null) continue;
+            Actor(trip.Id, trip.Position, Math.Sign(destination.Cell.X - origin.Cell.X), Math.Sign(destination.Cell.Y - origin.Cell.Y),
+                false, false, false, aircraft: trip.Mode == ScheduledTransportMode.Air, ship: trip.Mode == ScheduledTransportMode.Sea);
+        }
         foreach (var actor in actors.Values) if (actor.Generation != actorGeneration) actor.Visual.Content = null;
         var personSelected = world.City.Residents.FirstOrDefault(p => p.Id == selectedResident);
         var vehicleSelected = world.City.Vehicles.FirstOrDefault(v => v.Id == personSelected?.CurrentVehicleId);
@@ -234,34 +261,35 @@ public sealed partial class TerrainMeshScene
         if (selected != selectedResident || !ReferenceEquals(lastPreview, route) || !ReferenceEquals(lastJourney, journey))
         { selected = selectedResident; previewRoute = route; lastPreview = route; lastJourney = journey; RebuildOverlay(); }
     }
-    private void Actor(Guid id, MapPosition position, int dx, int dy, bool person, bool bus, bool blocked)
+    private void Actor(Guid id, MapPosition position, int dx, int dy, bool person, bool bus, bool blocked, bool aircraft = false, bool ship = false)
     {
         if (!InView(position.X, position.Y)) return;
         if (!actors.TryGetValue(id, out var actor))
         { actor = new(); actors[id] = actor; View.Children.Add(actor.Visual); }
-        if (!actorModels.TryGetValue((person, bus, blocked), out var model)) actorModels[(person, bus, blocked)] = model = CreateActor(person, bus, blocked);
+        if (!actorModels.TryGetValue((person, bus, blocked, aircraft, ship), out var model))
+            actorModels[(person, bus, blocked, aircraft, ship)] = model = CreateActor(person, bus, blocked, aircraft, ship);
         if (!ReferenceEquals(actor.Visual.Content, model)) actor.Visual.Content = model;
         actor.Generation = actorGeneration; actor.Person = person;
         if (dx == 0 && dy == 0) dx = 1;
         double angle = Math.Atan2(dy, dx), difference = Math.Atan2(Math.Sin(angle - actor.Angle), Math.Cos(angle - actor.Angle));
         actor.Angle = actor.Initialized ? actor.Angle + difference * .3 : angle; actor.Initialized = true;
         double side = person ? .24 : .0875, x = position.X - Math.Sin(actor.Angle) * side, z = position.Y + Math.Cos(actor.Angle) * side;
-        double h = SurfaceHeight(x, z) + .008; var matrix = Matrix3D.Identity;
+        double h = SurfaceHeight(x, z) + (aircraft ? 1.2 : ship ? .04 : .008); var matrix = Matrix3D.Identity;
         if (!person)
         {
-            double c = Math.Cos(actor.Angle), s = Math.Sin(actor.Angle), radius = bus ? .22 : .135;
+            double c = Math.Cos(actor.Angle), s = Math.Sin(actor.Angle), radius = aircraft ? .35 : ship ? .30 : bus ? .22 : .135;
             var forward = new Vector3D(c, (SurfaceHeight(x + c * radius, z + s * radius) - SurfaceHeight(x - c * radius, z - s * radius)) / (radius * 2), s); forward.Normalize();
-            double wide = bus ? .0525 : .0425;
+            double wide = aircraft ? .12 : ship ? .14 : bus ? .0525 : .0425;
             var sideways = new Vector3D(-s, (SurfaceHeight(x - s * wide, z + c * wide) - SurfaceHeight(x + s * wide, z - c * wide)) / (wide * 2), c);
             var up = Vector3D.CrossProduct(sideways, forward); up.Normalize(); sideways = Vector3D.CrossProduct(forward, up); sideways.Normalize();
             matrix = new(forward.X, forward.Y, forward.Z, 0, up.X, up.Y, up.Z, 0, sideways.X, sideways.Y, sideways.Z, 0, 0, 0, 0, 1);
         }
         matrix.OffsetX = x; matrix.OffsetY = h; matrix.OffsetZ = z;
         if (actor.Transform.Matrix != matrix) actor.Transform.Matrix = matrix;
-        double half = person ? .05 : bus ? .24 : .15;
-        actor.Bounds = new(x - half, h, z - half, half * 2, person ? .2 : .15, half * 2);
+        double half = person ? .05 : aircraft ? .38 : ship ? .34 : bus ? .24 : .15;
+        actor.Bounds = new(x - half, h, z - half, half * 2, person ? .2 : aircraft ? .2 : .15, half * 2);
     }
-    private static Model3DGroup CreateActor(bool person, bool bus, bool blocked)
+    private static Model3DGroup CreateActor(bool person, bool bus, bool blocked, bool aircraft, bool ship)
     {
         var b = new MeshPrimitives();
         if (person)
@@ -269,6 +297,22 @@ public sealed partial class TerrainMeshScene
             b.Box(-.02, -.015, .02, .015, 0, .07, Color.FromRgb(66, 79, 89), Color.FromRgb(66, 79, 89));
             b.Box(-.03, -.023, .03, .023, .06, .14, blocked ? Color.FromRgb(213, 100, 82) : Color.FromRgb(227, 182, 99), Color.FromRgb(224, 193, 133));
             b.Box(-.026, -.026, .026, .026, .14, .19, Color.FromRgb(232, 210, 169), Color.FromRgb(111, 95, 77));
+        }
+        else if (aircraft)
+        {
+            var body = Color.FromRgb(218, 228, 223); var wing = Color.FromRgb(83, 158, 194);
+            b.Box(-.34, -.025, .34, .025, .02, .055, body, Color.FromRgb(242, 240, 218));
+            b.Box(-.12, -.23, .08, .23, .045, .065, wing, MeshPrimitives.Shade(wing, 1.2));
+            b.Box(-.29, -.12, -.20, .12, .05, .07, wing, MeshPrimitives.Shade(wing, 1.2));
+            b.Box(.08, -.018, .22, .018, .025, .048, Color.FromRgb(74, 105, 117), Color.FromRgb(74, 105, 117));
+        }
+        else if (ship)
+        {
+            var hull = Color.FromRgb(48, 113, 143); var deck = Color.FromRgb(224, 222, 201);
+            b.Box(-.30, -.15, .20, .15, .005, .045, hull, hull);
+            b.Box(-.22, -.105, .13, .105, .045, .105, deck, Color.FromRgb(89, 143, 162));
+            b.Box(-.04, -.055, .045, .055, .105, .20, Color.FromRgb(232, 224, 197), Color.FromRgb(232, 224, 197));
+            b.Box(-.015, -.012, .015, .012, .20, .36, Color.FromRgb(190, 141, 78), Color.FromRgb(190, 141, 78));
         }
         else
         {

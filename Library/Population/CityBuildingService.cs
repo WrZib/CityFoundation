@@ -3,6 +3,7 @@ using Library.Integration;
 using Library.Models;
 using Library.Personnel;
 using Library.Textile;
+using Library.Transport;
 
 namespace Library.Population;
 
@@ -31,6 +32,8 @@ public sealed class CityBuildingService
         RoadCell? entrance = RoadNetwork.AdjacentCells(cell).Where(world.RoadNetwork.Roads.ContainsKey)
             .Select(c => (RoadCell?)c).FirstOrDefault();
         if (entrance is null) throw new InvalidOperationException("Рядом со зданием нет дороги.");
+        if (kind == BuildingKind.Seaport && !ScheduledTransportService.HasWaterAccess(world, cell))
+            throw new InvalidOperationException("Морской порт нужно поставить на суше у берега: хотя бы одна его сторона должна соседствовать с водой, а рядом должна быть дорога.");
         var building = new CityBuilding
         {
             Id = world.City.NewId(), Kind = kind, Cell = cell, Entrance = entrance.Value,
@@ -41,6 +44,8 @@ public sealed class CityBuildingService
                 BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
             StudyDaysRequired = kind switch { BuildingKind.College => 360, BuildingKind.University => 720, _ => 180 }
         };
+        if (kind == BuildingKind.Airport) building.Capacity = ScheduledTransportService.PlaneCapacity;
+        if (kind == BuildingKind.Seaport) building.Capacity = ScheduledTransportService.ShipCapacity;
         world.City.Buildings.Add(building); world.City.Revision++;
         world.City.Log(world.Clock.Now, $"Построено: {building.Name}.");
         return building;
@@ -50,6 +55,7 @@ public sealed class CityBuildingService
     {
         var building = world.City.Buildings.SingleOrDefault(b => b.Id == id);
         if (building is null) return;
+        ScheduledTransportService.CancelForRemovedTerminal(world, id);
         PersonnelService.RemoveSite(world, id);
         TextileFactoryService.Remove(world, id);
         world.City.Buildings.Remove(building);
@@ -67,7 +73,8 @@ public sealed class CityBuildingService
     public static string Title(BuildingKind kind) => kind switch
     {
         BuildingKind.Home => "Дом", BuildingKind.Workplace => "Предприятие", BuildingKind.School => "Школа",
-        BuildingKind.College => "Колледж", BuildingKind.University => "Университет", _ => "Здание"
+        BuildingKind.College => "Колледж", BuildingKind.University => "Университет",
+        BuildingKind.Airport => "Аэропорт", BuildingKind.Seaport => "Морской порт", _ => "Здание"
     };
 
     public static CityBuilding? Find(World world, Guid? id)
