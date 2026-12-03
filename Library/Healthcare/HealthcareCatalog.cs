@@ -29,8 +29,8 @@ namespace Library.Healthcare
             IReadOnlyList<MedicalDepartments> Departments,
             int Beds,
             int SlotsPerMinute,
-            IReadOnlyList<MedicalSpecialization> Specializations,
-            IReadOnlyList<AmbulanceKind> AmbulanceKinds);
+            IReadOnlyDictionary<MedicalSpecialization, int> Specializations,
+            IReadOnlyDictionary<AmbulanceKind, int> AmbulanceKinds);
 
         /// <summary>
         /// Карточки для создания учреждений
@@ -40,29 +40,56 @@ namespace Library.Healthcare
             new(FacilityType.Clinic, "Поликлиника",
                 new[] { MedicalDepartments.Therapy, MedicalDepartments.Pediatrics, MedicalDepartments.Diagnostics },
                 Beds: 0, SlotsPerMinute: 4,
-                new[] { MedicalSpecialization.Therapist, MedicalSpecialization.Pediatrician },
-                Array.Empty<AmbulanceKind>()),
+                new Dictionary<MedicalSpecialization, int>
+                    {
+                        [MedicalSpecialization.Pediatrician] = 3,
+                        [MedicalSpecialization.Therapist] = 3,
+                    },
+                    new Dictionary<AmbulanceKind, int>()),
 
             new(FacilityType.Hospital, "Городская больница",
                 new[] { MedicalDepartments.Therapy, MedicalDepartments.Surgery, MedicalDepartments.Cardiology,
                         MedicalDepartments.Neurology, MedicalDepartments.Traumatology, MedicalDepartments.IntensiveCare,
                         MedicalDepartments.Diagnostics, MedicalDepartments.Emergency },
                 Beds: 40, SlotsPerMinute: 3,
-                new[] { MedicalSpecialization.Therapist, MedicalSpecialization.Surgeon, MedicalSpecialization.Cardiologist,
-                        MedicalSpecialization.Neurologist, MedicalSpecialization.Traumatologist, MedicalSpecialization.Anesthesiologist },
-                new[] { AmbulanceKind.Basic, AmbulanceKind.Emergency, AmbulanceKind.Resuscitation }),
+                new Dictionary<MedicalSpecialization, int>
+                    {
+                        [MedicalSpecialization.Therapist] = 2,
+                        [MedicalSpecialization.Surgeon] = 2,
+                        [MedicalSpecialization.Cardiologist] = 1,
+                        [MedicalSpecialization.Neurologist] = 1,
+                        [MedicalSpecialization.Traumatologist] = 1,
+                        [MedicalSpecialization.Anesthesiologist] = 1
+                    },
+                    new Dictionary<AmbulanceKind, int>
+                    {
+                        [AmbulanceKind.Basic] = 1,
+                        [AmbulanceKind.Emergency] = 1,
+                        [AmbulanceKind.Resuscitation] = 1
+                    }),
 
             new(FacilityType.PrivateHospital, "Частная больница",
                 new[] { MedicalDepartments.Therapy, MedicalDepartments.Surgery, MedicalDepartments.Diagnostics },
                 Beds: 15, SlotsPerMinute: 4,
-                new[] { MedicalSpecialization.Therapist, MedicalSpecialization.Surgeon },
-                new[] { AmbulanceKind.Basic, AmbulanceKind.Emergency }),
+                new Dictionary<MedicalSpecialization, int>
+                    {
+                        [MedicalSpecialization.Therapist] = 3,
+                        [MedicalSpecialization.Surgeon] = 3,
+                    },
+                    new Dictionary<AmbulanceKind, int>()
+                    {
+                        [AmbulanceKind.Basic] = 1,
+                        [AmbulanceKind.Emergency] = 1,
+                    }),
 
             new(FacilityType.SpecializedCenter, "Специализированный центр",
                 new[] { MedicalDepartments.Cardiology, MedicalDepartments.Diagnostics },
                 Beds: 10, SlotsPerMinute: 3,
-                new[] { MedicalSpecialization.Cardiologist },
-                Array.Empty<AmbulanceKind>())
+                new Dictionary<MedicalSpecialization, int>
+                    {
+                        [MedicalSpecialization.Cardiologist] = 3,
+                    },
+                new Dictionary<AmbulanceKind, int>())
         };
 
         /// <summary>
