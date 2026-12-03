@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         initialWorld = world;
         DataContext = viewModel;
         viewModel.CityChanged += () =>
-        { if (viewModel.IsReady) { renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); terminalWindow?.RefreshFromCity(); } };
+        { if (viewModel.IsReady) { renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); terminalWindow?.RefreshFromCity(); busStopWindow?.RefreshFromCity(); transitControlWindow?.RefreshFromCity(); } };
         viewModel.FocusCityRequested += () => renderer?.FocusCity();
         viewModel.FocusResidentRequested += position => renderer?.FocusPosition(position);
         Closed += (_, _) => { CompositionTarget.Rendering -= OnRendering; elapsed.Stop(); renderer?.Dispose(); };
@@ -120,6 +120,8 @@ public partial class MainWindow : Window
         housingCard?.Close(); housingCard = null;
         housingBrowser?.Close(); housingBrowser = null;
         terminalWindow?.Close(); terminalWindow = null;
+        busStopWindow?.Close(); busStopWindow = null;
+        transitControlWindow?.Close(); transitControlWindow = null;
         viewModel.Status = "Отрисовка карты...";
         await renderer!.SetWorldAsync(viewModel.World!);
         if (viewModel.World!.City.Buildings.Count > 0) renderer.FocusCity();
@@ -321,6 +323,8 @@ public partial class MainWindow : Window
         "BUILD_University" => "Университет · 30 мест",
         "BUILD_Airport" => "Построить аэропорт",
         "BUILD_Seaport" => "Построить морской порт",
+        "BUILD_BusStop" => "Построить автобусную остановку",
+        "BUILD_TransitControlCenter" => "Построить управление автобусными маршрутами",
         "BUILD_Erase" => "Снести здание",
         "POP_Settle" => "Заселить семью",
         "POP_Demo" => "Демонстрационный район",
@@ -407,12 +411,16 @@ public partial class MainWindow : Window
     private TextileFactoryListWindow? textileList;
     private TextileFactoryCardWindow? textileCard;
     private TerminalWindow? terminalWindow;
+    private BusStopWindow? busStopWindow;
+    private TransitControlWindow? transitControlWindow;
 
     private void OpenBuildingCard(Guid id)
     {
         if (!viewModel.EnsureReady("Выбор здания")) return;
         var building = viewModel.World!.City.Buildings.FirstOrDefault(b => b.Id == id);
         if (building?.Kind is BuildingKind.Airport or BuildingKind.Seaport) OpenTerminal(id);
+        else if (building?.Kind == BuildingKind.BusStop) OpenBusStop(id);
+        else if (building?.Kind == BuildingKind.TransitControlCenter) OpenTransitControl(id);
         else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
         else OpenHousingCard(id);
     }
@@ -428,6 +436,25 @@ public partial class MainWindow : Window
         terminalWindow = new TerminalWindow(this, viewModel, id) { DataContext = id };
         terminalWindow.Closed += (_, _) => terminalWindow = null;
         terminalWindow.Show();
+    }
+
+    private void OpenBusStop(Guid id)
+    {
+        if (!viewModel.EnsureReady("Открытие автобусной остановки")) return;
+        if (busStopWindow?.DataContext is Guid existing && existing == id) { busStopWindow.Activate(); return; }
+        busStopWindow?.Close();
+        busStopWindow = new BusStopWindow(this, viewModel, id) { DataContext = id };
+        busStopWindow.Closed += (_, _) => busStopWindow = null;
+        busStopWindow.Show();
+    }
+
+    private void OpenTransitControl(Guid id)
+    {
+        if (!viewModel.EnsureReady("Открытие управления общественным транспортом")) return;
+        if (transitControlWindow != null) { transitControlWindow.Activate(); return; }
+        transitControlWindow = new TransitControlWindow(this, viewModel, id);
+        transitControlWindow.Closed += (_, _) => transitControlWindow = null;
+        transitControlWindow.Show();
     }
 
     private void OpenPersonnel(Guid? organizationId = null)
@@ -537,7 +564,7 @@ public partial class MainWindow : Window
         "Nature" => "Природа",
         "Population" => "Население",
         "Economy" => "Экономика",
-        "Transport" => "Морской и воздушный транспорт",
+        "Transport" => "Наземный, морской и воздушный транспорт",
         _ => tag
     };
 
@@ -549,8 +576,8 @@ public partial class MainWindow : Window
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
-        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Bus", "POP_Personnel" },
-        "Transport" => new[] { "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
+        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
+        "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
         _ => Array.Empty<string>()
     };

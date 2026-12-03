@@ -8,7 +8,7 @@ namespace Library.Population;
 
 public enum Sex { Female, Male }
 public enum EducationLevel { None, Secondary, Vocational, Higher }
-public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport }
+public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport, BusStop, TransitControlCenter }
 public enum CommutePreference { Walk, Car, Bus }
 public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity, Flying, Sailing }
 
@@ -78,6 +78,7 @@ public sealed class Resident
     public Guid? CurrentVehicleId { get; set; }
     public Guid? CurrentBuildingId { get; set; }
     public Guid? CurrentScheduledTripId { get; set; }
+    public Guid? CurrentBusBookingId { get; set; }
     public MapPosition Position { get; set; }
     public Journey? Journey { get; set; }
     public ResidentActivity Activity { get; set; } = ResidentActivity.AtHome;
@@ -122,6 +123,7 @@ public sealed class CityState
     public List<Household> Households { get; set; } = new();
     public List<Vehicle> Vehicles { get; set; } = new();
     public List<BusLine> BusLines { get; set; } = new();
+    public List<BusPassengerBooking> BusBookings { get; set; } = new();
     public Library.Transport.ScheduledTransportState ScheduledTransport { get; set; } = new();
     public DemographySettings Demography { get; set; } = new();
     public DateTime LastDemographyDate { get; set; } = Simulation.GameClock.Epoch;

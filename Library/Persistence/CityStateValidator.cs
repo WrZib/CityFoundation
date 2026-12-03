@@ -13,11 +13,12 @@ internal static class CityStateValidator
         var city = world.City;
         if (city is null || city.Buildings is null || city.Residents is null || city.Households is null ||
             city.Vehicles is null || city.BusLines is null || city.Events is null || city.Demography is null ||
-            city.ScheduledTransport is null || city.ScheduledTransport.Trips is null) Fail();
+            city.ScheduledTransport is null || city.ScheduledTransport.Trips is null || city.BusBookings is null) Fail();
         if (city!.Residents.Count > 20000 || city.Buildings.Count > 10000 || city.Households.Count > 10000 ||
-            city.Vehicles.Count > 10000 || city.BusLines.Count > 1000 || city.Events.Count > 100 || city.ScheduledTransport.Trips.Count > 10000 ||
+            city.Vehicles.Count > 10000 || city.BusLines.Count > 1000 || city.BusBookings.Count > 10000 || city.Events.Count > 100 || city.ScheduledTransport.Trips.Count > 10000 ||
             city.LastDemographyDate > world.Clock.Now.Date || city.LastHousingWearDate > world.Clock.Now.Date ||
             city.LastHousingWearDate < Library.Simulation.GameClock.Epoch || city.Births < 0 || city.Deaths < 0) Fail();
+        if (city.Buildings.Count(b => b.Kind == BuildingKind.TransitControlCenter) > 1) Fail();
         var settings = city.Demography;
         if (!Finite(settings.BirthChancePerFamilyPerDay) || settings.BirthChancePerFamilyPerDay > 1 ||
             !Finite(settings.BaseDailyDeathChance) || settings.BaseDailyDeathChance > 1 ||
@@ -83,6 +84,9 @@ internal static class CityStateValidator
             if (person.CurrentScheduledTripId is { } tripId &&
                 (!city.ScheduledTransport.Trips.Any(t => t.Id == tripId && t.Status == ScheduledTransportStatus.InTransit && t.PassengerIds.Contains(person.Id)) ||
                  person.Activity is not (ResidentActivity.Flying or ResidentActivity.Sailing))) Fail();
+            if (person.CurrentBusBookingId is { } bookingId && (person.CurrentScheduledTripId != null ||
+                !city.BusBookings.Any(b => b.Id == bookingId && b.ResidentId == person.Id &&
+                    b.Status is BusBookingStatus.WalkingToStop or BusBookingStatus.WaitingAtStop or BusBookingStatus.Onboard))) Fail();
         }
         foreach (var vehicle in city.Vehicles)
         {
@@ -100,7 +104,31 @@ internal static class CityStateValidator
             if (!vehicles.TryGetValue(line.VehicleId, out var bus) || bus.Kind != VehicleKind.Bus || bus.TransitLineId != line.Id ||
                 line.StopBuildingIds is null || line.StopBuildingIds.Count > 1000 ||
                 line.StopBuildingIds.Distinct().Count() != line.StopBuildingIds.Count || line.NextStopIndex < 0 ||
-                !double.IsFinite(line.DwellSecondsRemaining)) Fail();
+                !double.IsFinite(line.DwellSecondsRemaining) || line.Direction is not (-1 or 1) ||
+                line.StopDwellMinutes is null || line.StopDwellMinutes.Count > 1000 || line.StopDwellMinutes.Any(d => d is < 0 or > 240) ||
+                line.StartTime < TimeSpan.Zero || line.StartTime >= TimeSpan.FromDays(1) ||
+                line.UsesDailySchedule && (line.StopBuildingIds.Count < 2 || line.StopDwellMinutes.Count != line.StopBuildingIds.Count ||
+                    line.CurrentStopIndex < 0 || line.CurrentStopIndex >= line.StopBuildingIds.Count ||
+                    line.StopBuildingIds.Any(id => !buildingIds.TryGetValue(id, out var stop) || stop.Kind != BuildingKind.BusStop))) Fail();
+        }
+        Unique(city.BusBookings.Select(b => b?.Id ?? Guid.Empty));
+        Unique(city.BusBookings.Where(b => b.Status is BusBookingStatus.Scheduled or BusBookingStatus.WalkingToStop or BusBookingStatus.WaitingAtStop or BusBookingStatus.Onboard)
+            .Select(b => b.ResidentId));
+        foreach (var booking in city.BusBookings)
+        {
+            var line = city.BusLines.FirstOrDefault(l => l.Id == booking.LineId);
+            var resident = people.GetValueOrDefault(booking.ResidentId);
+            if (!Enum.IsDefined(booking.Status) || booking.BoardAt < Library.Simulation.GameClock.Epoch || line is null || !line.UsesDailySchedule ||
+                booking.WalkStartsAt < Library.Simulation.GameClock.Epoch || booking.WalkStartsAt > booking.BoardAt ||
+                resident is null || !line.StopBuildingIds.Contains(booking.BoardingStopId) || !line.StopBuildingIds.Contains(booking.DestinationStopId) ||
+                booking.BoardingStopId == booking.DestinationStopId) Fail();
+            if (booking.Status is BusBookingStatus.WalkingToStop or BusBookingStatus.WaitingAtStop or BusBookingStatus.Onboard)
+            {
+                if (!resident!.IsAlive || resident.CurrentBusBookingId != booking.Id) Fail();
+            }
+            if (booking.Status == BusBookingStatus.Onboard &&
+                !vehicles.Values.Any(v => v.TransitLineId == line!.Id && v.PassengerIds.Contains(booking.ResidentId))) Fail();
+            if (booking.Status == BusBookingStatus.WalkingToStop && resident!.Journey is not { Mode: TravelMode.Pedestrian }) Fail();
         }
         foreach (var trip in city.ScheduledTransport.Trips)
         {

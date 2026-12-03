@@ -34,6 +34,8 @@ public sealed class CityBuildingService
         if (entrance is null) throw new InvalidOperationException("Рядом со зданием нет дороги.");
         if (kind == BuildingKind.Seaport && !ScheduledTransportService.HasWaterAccess(world, cell))
             throw new InvalidOperationException("Морской порт нужно поставить на суше у берега: хотя бы одна его сторона должна соседствовать с водой, а рядом должна быть дорога.");
+        if (kind == BuildingKind.TransitControlCenter && world.City.Buildings.Any(b => b.Kind == BuildingKind.TransitControlCenter))
+            throw new InvalidOperationException("В городе уже есть главное здание управления автобусными маршрутами.");
         var building = new CityBuilding
         {
             Id = world.City.NewId(), Kind = kind, Cell = cell, Entrance = entrance.Value,
@@ -56,6 +58,7 @@ public sealed class CityBuildingService
         var building = world.City.Buildings.SingleOrDefault(b => b.Id == id);
         if (building is null) return;
         ScheduledTransportService.CancelForRemovedTerminal(world, id);
+        TransitService.RemoveStop(world, id);
         PersonnelService.RemoveSite(world, id);
         TextileFactoryService.Remove(world, id);
         world.City.Buildings.Remove(building);
@@ -74,7 +77,8 @@ public sealed class CityBuildingService
     {
         BuildingKind.Home => "Дом", BuildingKind.Workplace => "Предприятие", BuildingKind.School => "Школа",
         BuildingKind.College => "Колледж", BuildingKind.University => "Университет",
-        BuildingKind.Airport => "Аэропорт", BuildingKind.Seaport => "Морской порт", _ => "Здание"
+        BuildingKind.Airport => "Аэропорт", BuildingKind.Seaport => "Морской порт", BuildingKind.BusStop => "Автобусная остановка",
+        BuildingKind.TransitControlCenter => "Управление общественного транспорта", _ => "Здание"
     };
 
     public static CityBuilding? Find(World world, Guid? id)

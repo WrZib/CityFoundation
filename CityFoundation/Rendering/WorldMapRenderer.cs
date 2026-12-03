@@ -71,7 +71,7 @@ public class WorldMapRenderer : IDisposable
         if (!cycle) cell ??= PickConstructionCell(screen);
         var candidate = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == cell);
         building = candidate;
-        if (candidate == null || candidate.Kind is not (BuildingKind.Home or BuildingKind.Airport or BuildingKind.Seaport) &&
+        if (candidate == null || candidate.Kind is not (BuildingKind.Home or BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) &&
             !currentWorld.City.Textile.Factories.Any(f => f.BuildingId == candidate.Id))
             return false;
         BuildingSelected?.Invoke(candidate.Id);
