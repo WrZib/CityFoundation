@@ -1,6 +1,7 @@
 using Library.Models;
 using Library.Personnel;
 using Library.Textile;
+using Library.Industry;
 using Library.Transport;
 using System.Text.Json.Serialization;
 
@@ -118,6 +119,7 @@ public sealed class CityState
 {
     public PersonnelState Personnel { get; set; } = new();
     public TextileState Textile { get; set; } = new();
+    public IndustryState Industry { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();

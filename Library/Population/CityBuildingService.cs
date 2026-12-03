@@ -61,6 +61,7 @@ public sealed class CityBuildingService
         TransitService.RemoveStop(world, id);
         PersonnelService.RemoveSite(world, id);
         TextileFactoryService.Remove(world, id);
+        Library.Industry.IndustryService.RemoveForBuilding(world, id);
         world.City.Buildings.Remove(building);
         foreach (var household in world.City.Households.Where(h => h.HomeId == id)) household.HomeId = null;
         foreach (var resident in world.City.Residents)

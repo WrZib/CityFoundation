@@ -1,0 +1,86 @@
+<Window x:Class="CityFoundation.IndustryFacilityCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Карточка предприятия" Width="760" Height="560" MinWidth="620" MinHeight="460"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="18">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock x:Name="FacilityName" Style="{StaticResource ModuleTitle}"/>
+            <TextBlock x:Name="FacilitySubtitle" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <DockPanel Margin="0,0,0,10">
+                <Button DockPanel.Dock="Right" Content="Сохранить название" Click="Rename_Click"/>
+                <TextBox x:Name="NameEditor" MinWidth="260" ToolTip="Название предприятия"/>
+            </DockPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <TextBlock x:Name="NoticeText" Style="{StaticResource ModuleNotice}"/>
+            <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button x:Name="ToggleButton" Content="Остановить предприятие" Click="Toggle_Click"/>
+                <Button Content="Закрыть" Click="Close_Click"/>
+            </WrapPanel>
+        </StackPanel>
+        <TabControl>
+            <TabItem Header="Общие сведения">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10">
+                        <TextBlock Text="Паспорт предприятия" Style="{StaticResource ModuleLabel}"/>
+                        <Grid Margin="0,4,0,12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Тип предприятия" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock x:Name="TypeText" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Text="Технология" Grid.Row="1" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock x:Name="TechnologyText" Grid.Row="1" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Text="Состояние" Grid.Row="2" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock x:Name="StatusText" Grid.Row="2" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Text="Производительность" Grid.Row="3" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock x:Name="RateText" Grid.Row="3" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Text="Сырьё / топливо" Grid.Row="4" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock x:Name="InputText" Grid.Row="4" Grid.Column="1" Margin="0,3" TextWrapping="Wrap"/>
+                            <TextBlock Text="Продукция" Grid.Row="5" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock x:Name="OutputText" Grid.Row="5" Grid.Column="1" Margin="0,3" TextWrapping="Wrap"/>
+                        </Grid>
+                        <TextBlock Text="Текущие показатели" Style="{StaticResource ModuleLabel}"/>
+                        <Border Background="{StaticResource ModulePanel}" BorderBrush="{StaticResource ModuleBorder}" BorderThickness="1" CornerRadius="5" Padding="12">
+                            <StackPanel>
+                                <TextBlock x:Name="MetricPrimary" FontSize="18" FontWeight="SemiBold" Margin="0,2"/>
+                                <TextBlock x:Name="MetricSecondary" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap" Margin="0,4"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Настройки">
+                <StackPanel Margin="10">
+                    <TextBlock Text="Параметры производства" Style="{StaticResource ModuleLabel}" Margin="0,0,0,8"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="180"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <TextBlock Text="Сырья в минуту" Style="{StaticResource ModuleLabel}"/>
+                        <TextBox x:Name="ExtractionEditor" Grid.Column="1" Margin="4"/>
+                        <TextBlock Text="Выход материала на единицу сырья" Grid.Row="1" Style="{StaticResource ModuleLabel}" TextWrapping="Wrap"/>
+                        <TextBox x:Name="YieldEditor" Grid.Row="1" Grid.Column="1" Margin="4"/>
+                        <TextBlock Text="Мощность электростанции в минуту" Grid.Row="2" Style="{StaticResource ModuleLabel}" TextWrapping="Wrap"/>
+                        <TextBox x:Name="CapacityEditor" Grid.Row="2" Grid.Column="1" Margin="4"/>
+                    </Grid>
+                    <Button Content="Сохранить параметры" HorizontalAlignment="Left" Click="SaveSettings_Click" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="SettingsHint" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Ресурсы и баланс">
+                <StackPanel Margin="10">
+                    <TextBlock Text="Состояние сырьевой базы" Style="{StaticResource ModuleLabel}"/>
+                    <TextBlock x:Name="ResourceText" TextWrapping="Wrap" Margin="0,4,0,14"/>
+                    <TextBlock Text="Промышленная статистика города" Style="{StaticResource ModuleLabel}"/>
+                    <TextBlock x:Name="CityBalanceText" TextWrapping="Wrap" Margin="0,4"/>
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
