@@ -38,6 +38,14 @@ public sealed class IndustryService
         return plant;
     }
 
+    public static void RemoveForBuilding(World world, Guid buildingId)
+    {
+        var state = world.City.Industry;
+        state.Processors.RemoveAll(p => p.BuildingId == buildingId);
+        state.PowerPlants.RemoveAll(p => p.BuildingId == buildingId);
+        state.Touch();
+    }
+
     private static void EnsureWorkplace(World world, Guid id)
     {
         if (!world.City.Buildings.Any(b => b.Id == id && b.Kind == BuildingKind.Workplace))
