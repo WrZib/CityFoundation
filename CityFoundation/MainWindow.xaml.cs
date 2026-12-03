@@ -676,7 +676,6 @@ public partial class MainWindow : Window
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
-        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "BUILD_Erase" },
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
