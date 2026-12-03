@@ -23,6 +23,7 @@ namespace Library.Healthcare
     public sealed class MedicalFacility
     {
         public Guid BuildingId { get; set; }
+        public FacilityType Type { get; set; }
         public List<MedicalDepartments> Departments { get; set; } = new List<MedicalDepartments>();
         public List<Guid> StaffPositionIds { get; set; } = new List<Guid>(); //ID сотрудников
         public List<Guid> AmbulanceVehicleIds { get; set; } = new List<Guid>(); //ID машин скорой помощи (только для Hospital при Emergency)
