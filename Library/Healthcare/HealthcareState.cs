@@ -25,9 +25,14 @@ namespace Library.Healthcare
         public Guid BuildingId { get; set; }
         public List<MedicalDepartments> Departments { get; set; } = new List<MedicalDepartments>();
         public List<Guid> StaffPositionIds { get; set; } = new List<Guid>(); //ID сотрудников
-        public List<Guid> AmbulanceVehicleIds { get; set; } = new List<Guid>(); //ID машин скорой помощи (только для Hospital (при Emergency) и AmbulanceStation)
-        public List<Guid> CallsId { get; set; } = new List<Guid>(); //Список вызовов
-        public Queue<Guid> Queue { get; set; } = new Queue<Guid>(); //Очередь на приём
+        public List<Guid> AmbulanceVehicleIds { get; set; } = new List<Guid>(); //ID машин скорой помощи (только для Hospital при Emergency)
+        public List<Guid> Queue { get; set; } = new List<Guid>(); //Очередь на приём
+        public List<Guid> EmergencyQueue { get; set; } = new List<Guid>(); //Приоритетный список пациентов со скорой 
+        public int Beds { get; set; } //Количество мест
+        public int Occupied { get; set; } //Занятые места
+        public int SlotsPerMinute { get; set; } //Пропускная способность
+        public FacilityStats Stats { get; set; } = new FacilityStats(); //Статистика
+        public List<FacilityEvent> History { get; set; } = new List<FacilityEvent> { };
     }
 
     /// <summary>
@@ -51,12 +56,13 @@ namespace Library.Healthcare
     public sealed class MedicalCall
     {
         public Guid Id { get; set;}
+        public Guid PatientResidentId { get; set; } //Кому помогаем
         public CallStatus Status { get; set; } = CallStatus.Pending;
         public RoadCell Position { get; set; } //Место вызова
         public CallSeverity Severity { get; set; } //Тип звонка
         public DateTime CreatedAt { get; set; }
         public DateTime? FinishedAt { get; set; }
-        public bool Terminal => Status is CallStatus.OnHome or CallStatus.Cancelled;
+        public bool Terminal => Status is CallStatus.Delivered or CallStatus.Resolved or CallStatus.Cancelled; //Статус звонка
         public bool NeedsResuscitation => Severity == CallSeverity.Resuscitation;
     }
 
@@ -79,7 +85,7 @@ namespace Library.Healthcare
     /// <summary>
     /// Тип организации
     /// </summary>
-    public enum FacilityType { Clinic, Hospital, AmbulanceStation, PrivateHospital, SpecializedCenter } //Клиника, больница, станция скорой помощи, частная больница, специализированный центр
+    public enum FacilityType { Clinic, Hospital, PrivateHospital, SpecializedCenter } //Клиника, больница, частная больница, специализированный центр
 
     /// <summary>
     /// Специальности сотрудников
@@ -99,12 +105,12 @@ namespace Library.Healthcare
     /// <summary>
     /// Статус бригады скорой помощи
     /// </summary>
-    public enum CrewStatus { NotOnCall, OnTheWay, OnCall, CrewReturn } //Не на вызове, в пути, на вызове, возвращение
+    public enum CrewStatus { NotOnCall, OnTheWay, OnCall, CrewReturn, WaitingForBed } //Не на вызове, в пути, на вызове, возвращение, ожидание койки (для Resuscitation при нехватке мест)
 
     /// <summary>
     /// Статус вызова
     /// </summary>
-    public enum CallStatus { Pending, Assigned, OnHome, Cancelled } //Ожидание ответа, принят, скорая на месте, отклонён
+    public enum CallStatus { Pending, Assigned, OnHome, Resolved, Transporting, Delivered, Cancelled } //Ожидание ответа, принят, скорая на месте, попмогли на дому, едет, доставлен, отклонён
 
     /// <summary>
     /// Типы вызовов
