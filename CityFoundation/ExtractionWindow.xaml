@@ -1,0 +1,34 @@
+﻿<Window x:Class="CityFoundation.ExtractionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Добыча природных ресурсов" Height="450" Width="800">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+            <Button Content="Построить предприятие" Command="{Binding AddSiteCommand}" Margin="5"/>
+            <Button Content="Вкл/Выкл" Command="{Binding ToggleSiteCommand}" Margin="5"/>
+            <Button Content="Удалить" Command="{Binding RemoveSiteCommand}" Margin="5"/>
+        </StackPanel>
+
+        <DataGrid Grid.Row="1" ItemsSource="{Binding Sites}" 
+                  SelectedItem="{Binding SelectedSite}" AutoGenerateColumns="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Тип" Binding="{Binding Type}"/>
+                <DataGridTextColumn Header="Скорость" Binding="{Binding BaseExtractionRate}"/>
+                <DataGridTextColumn Header="Рабочих" Binding="{Binding WorkersCount}"/>
+                <DataGridTextColumn Header="Активно" Binding="{Binding IsActive}"/>
+                <DataGridTextColumn Header="Всего добыто" Binding="{Binding TotalExtracted}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+            <TextBlock Text="Добыто сегодня: " FontWeight="Bold"/>
+            <TextBlock Text="{Binding TodayExtraction}" Margin="5"/>
+        </StackPanel>
+    </Grid>
+</Window>

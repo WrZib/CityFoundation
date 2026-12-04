@@ -3,6 +3,8 @@ using Library.Population;
 using Library.Textile;
 using Library.Transport;
 using Library.Industry;
+using Library.Pedestrian;
+using Library.Mining;
 
 namespace Library.Simulation;
 
@@ -11,6 +13,13 @@ public static class CitySimulation
     public static SimulationEngine Create(World world)
     {
         var engine = new SimulationEngine(world);
+        var pedestrianService = new PedestrianFlowService(world.PedestrianNetwork);
+        engine.AddSystem(pedestrianService);
+        var extractionSystem = new ResourceExtractionSystem(world);
+        world.ExtractionSystem = extractionSystem;
+        var extractionProvider = new ExtractionSiteProvider(extractionSystem);
+        world.ActivitySites.Register(extractionProvider);
+        engine.AddSystem(extractionSystem);
         engine.AddSystem(new HousingWearSystem());
         engine.AddSystem(new DemographySystem());
         engine.AddSystem(new PopulationSystem());
