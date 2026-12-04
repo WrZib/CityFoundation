@@ -295,6 +295,38 @@ public sealed partial class PersonnelService
         }
     }
 
+    internal static void CheckMedicalRoom(PersonnelState state, int departments, int divisions, int jobs, int seats)
+    {
+        if (CityBuildingService.WorkplaceCapacity < seats)
+            throw new InvalidOperationException("В здании недостаточно места для штата учреждения.");
+        EnsureRoom(state.Organizations.Count, 1);
+        EnsureRoom(state.Sites.Count, 1);
+        EnsureStaffRoom(state, departments, divisions, jobs, seats);
+    }
+
+    internal void CreateMedicalStaff(World world, CityBuilding building, IReadOnlyList<MedicalStaffSpec> staff)
+    {
+        var organization = CreateOrganization(world, building.Name);
+        var site = AttachSite(world, organization.Id, building.Id);
+        var department = CreateDepartment(world, organization.Id, "Медицинский персонал");
+
+        foreach (var group in staff.GroupBy(s => s.DivisionName))
+        {
+            var division = CreateDivision(world, department.Id, group.Key);
+            foreach (var spec in group)
+            {
+                var job = CreateJob(world, organization.Id, spec.JobName, spec.Role, spec.Education);
+                for (int i = 0; i < spec.Count; i++)
+                {
+                    var seat = CreatePosition(world, site.Id, division.Id, job.Id);
+                    SetVacancy(world, seat.Id, true, false);
+                }
+            }
+        }
+    }
+
+    public sealed record MedicalStaffSpec(string DivisionName, string JobName, JobRole Role, EducationLevel Education, int Count);
+
     internal static void EnsureRoom(int count, int additional, int limit = StructureLimit)
     {
         if (count > limit - additional)

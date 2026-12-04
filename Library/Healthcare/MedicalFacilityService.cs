@@ -46,13 +46,13 @@ public sealed class MedicalFacilityService
         return facility;
     }
 
-    private static List<MedicalStaffSpec> BuildStaff(HealthcareCatalog.FacilityProfile profile)
+    private static List<PersonnelService.MedicalStaffSpec> BuildStaff(HealthcareCatalog.FacilityProfile profile)
     {
-        var result = new List<MedicalStaffSpec>();
+        var result = new List<PersonnelService.MedicalStaffSpec>();
         foreach (var (spec, count) in profile.Specializations)
         {
             var dept = HealthcareCatalog.Department(spec);
-            result.Add(new MedicalStaffSpec(
+            result.Add(new PersonnelService.MedicalStaffSpec(
                 DivisionName: dept.ToString(),
                 JobName: spec.ToString(),
                 Role: MapRole(spec),
@@ -64,14 +64,15 @@ public sealed class MedicalFacilityService
 
     private static JobRole MapRole(MedicalSpecialization spec) => spec switch
     {
-        MedicalSpecialization.Anesthesiologist => JobRole.Anesthesiologist,
-        MedicalSpecialization.Cardiologist => JobRole.Cardiologist,
-        MedicalSpecialization.Neurologist => JobRole.Neurologist,
         MedicalSpecialization.Paramedic => JobRole.Paramedic,
-        MedicalSpecialization.Pediatrician => JobRole.Pediatrician,
-        MedicalSpecialization.Surgeon => JobRole.Surgeon,
-        MedicalSpecialization.Therapist => JobRole.Therapist,
-        MedicalSpecialization.Traumatologist => JobRole.Traumatologist
+        MedicalSpecialization.Anesthesiologist => JobRole.Doctor,
+        MedicalSpecialization.Cardiologist => JobRole.Doctor,
+        MedicalSpecialization.Neurologist => JobRole.Doctor,
+        MedicalSpecialization.Pediatrician => JobRole.Doctor,
+        MedicalSpecialization.Surgeon => JobRole.Doctor,
+        MedicalSpecialization.Therapist => JobRole.Doctor,
+        MedicalSpecialization.Traumatologist => JobRole.Doctor,
+        _ => JobRole.General
     };
 
     /// <summary>
@@ -92,7 +93,7 @@ public sealed class MedicalFacilityService
                 var vehicle = new Vehicle
                 {
                     Id = world.City.NewId(),
-                    Kind = VehicleKind.Car,
+                    Kind = VehicleKind.Ambulance,
                     CurrentBuildingId = building.Id,
                     Position = MapPosition.Center(building.Entrance),
                     Capacity = 3,
