@@ -1,0 +1,156 @@
+﻿<Window x:Class="CityFoundation.MedicalFacilityCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding FacilityName}" Width="1010" Height="680" MinWidth="790" MinHeight="535"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="{Binding FacilityName}" Style="{StaticResource ModuleTitle}"/>
+            <WrapPanel>
+                <TextBlock Text="{Binding Summary}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
+            </WrapPanel>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notice}" Style="{StaticResource ModuleNotice}"/>
+        <TabControl IsEnabled="{Binding IsEditable}">
+            <TabItem Header="Обзор">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <WrapPanel Margin="0,0,0,8">
+                        <TextBlock Text="Тип:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding TypeLabel}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Клетка:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding CellLabel}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Дорога:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding HasRoadLabel}" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Departments}" AutomationProperties.Name="Отделения учреждения">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Отделение" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Специальность" Width="1.4*" Binding="{Binding Specialization}"/>
+                            <DataGridTextColumn Header="Сотрудников" Width="110" Binding="{Binding Staff}"/>
+                            <DataGridTextColumn Header="Ставок" Width="90" Binding="{Binding Seats}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                        <TextBlock Text="{Binding StatsLabel}" Style="{StaticResource ModuleLabel}"/>
+                        <WrapPanel>
+                            <TextBlock Text="Приёмов:" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock Text="{Binding Admissions}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Вызовов обслужено:" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock Text="{Binding CallsServed}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Смертей:" Style="{StaticResource ModuleLabel}"/>
+                            <TextBlock Text="{Binding Deaths}" VerticalAlignment="Center"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Койки и загрузка">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <WrapPanel Margin="0,0,0,8">
+                        <TextBlock Text="Койки:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding Beds}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Занято:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding Occupied}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Пропускная способность, чел./мин:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding SlotsPerMinute}" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="Загрузка коечного фонда" Style="{StaticResource ModuleLabel}"/>
+                        <ProgressBar Height="9" Margin="0,4,0,10" Maximum="100"
+                                     Value="{Binding OccupancyPercent, Mode=OneWay, FallbackValue=0, TargetNullValue=0}"
+                                     Foreground="{StaticResource ModuleAccent}" AutomationProperties.Name="Загрузка коек"/>
+                        <TextBlock Text="{Binding OccupancyLabel}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <WrapPanel Grid.Row="2">
+                        <Button Content="Госпитализировать" Command="{Binding BedCommand}" CommandParameter="Admit"/>
+                        <Button Content="Выписать" Command="{Binding BedCommand}" CommandParameter="Discharge"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Очереди">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Очередь на приём и экстренные пациенты" Style="{StaticResource ModuleLabel}"/>
+                    <DataGrid Grid.Row="1" Margin="0,4,0,0" ItemsSource="{Binding Queue}" AutomationProperties.Name="Очередь на приём">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Пациент" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Статус" Width="1.4*" Binding="{Binding StatusLabel}"/>
+                            <DataGridTextColumn Header="Ожидание" Width="100" Binding="{Binding Waiting}"/>
+                            <DataGridTextColumn Header="Приоритет" Width="95" Binding="{Binding Priority}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DataGrid Grid.Row="2" Margin="0,10,0,0" ItemsSource="{Binding EmergencyQueue}" AutomationProperties.Name="Экстренная очередь">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Пациент" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Тяжесть" Width="1.4*" Binding="{Binding SeverityLabel}"/>
+                            <DataGridTextColumn Header="Ожидание" Width="100" Binding="{Binding Waiting}"/>
+                            <DataGridTextColumn Header="Бригада" Width="110" Binding="{Binding CrewLabel}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Grid.Row="3" Margin="0,8,0,0">
+                        <Button Content="Принять следующего" Command="{Binding QueueCommand}" CommandParameter="AdmitNext"/>
+                        <Button Content="Отменить вызов" Command="{Binding QueueCommand}" CommandParameter="CancelCall"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Бригады скорой">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{Binding AmbulanceSummary}" Style="{StaticResource ModuleLabel}"/>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Crews}" SelectedValuePath="Id"
+                              SelectedValue="{Binding CrewId, Mode=TwoWay}" AutomationProperties.Name="Бригады скорой помощи">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Бригада" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Тип" Width="110" Binding="{Binding KindLabel}"/>
+                            <DataGridTextColumn Header="Статус" Width="130" Binding="{Binding StatusLabel}"/>
+                            <DataGridTextColumn Header="Машина" Width="120" Binding="{Binding Vehicle}"/>
+                            <DataGridTextColumn Header="Вызов" Width="1.3*" Binding="{Binding CallLabel}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Grid.Row="2" Margin="0,8,0,0">
+                        <Button Content="Отправить на вызов" Command="{Binding CrewCommand}" CommandParameter="Dispatch"/>
+                        <Button Content="Вернуть в часть" Command="{Binding CrewCommand}" CommandParameter="Return"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="История">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="События учреждения" Style="{StaticResource ModuleLabel}"/>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding History}" AutomationProperties.Name="История учреждения">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Дата" Width="115" Binding="{Binding Date}"/>
+                            <DataGridTextColumn Header="Медицинское событие" Width="*" Binding="{Binding Message}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

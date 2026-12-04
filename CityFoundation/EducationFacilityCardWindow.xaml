@@ -1,0 +1,93 @@
+﻿<Window x:Class="CityFoundation.EducationFacilityCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding FacilityName}" Width="980" Height="640" MinWidth="780" MinHeight="520"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="{Binding FacilityName}" Style="{StaticResource ModuleTitle}"/>
+            <WrapPanel>
+                <TextBlock Text="{Binding Summary}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
+            </WrapPanel>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notice}" Style="{StaticResource ModuleNotice}"/>
+        <TabControl IsEnabled="{Binding IsEditable}">
+            <TabItem Header="Обзор">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <WrapPanel Margin="0,0,0,8">
+                        <TextBlock Text="Тип:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding KindLabel}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Клетка:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding CellLabel}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Уровень:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding EducationLabel}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Статус:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding StatusLabel}" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+                        <TextBlock Text="Ученики:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding StudentsLabel}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Всего зачислено:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding Enrolled}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Выпущено:" Style="{StaticResource ModuleLabel}"/>
+                        <TextBlock Text="{Binding Graduated}" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                    <StackPanel Grid.Row="2">
+                        <TextBlock Text="Заполненность" Style="{StaticResource ModuleLabel}"/>
+                        <ProgressBar Height="9" Margin="0,4,0,10" Maximum="100"
+                                     Value="{Binding OccupancyPercent, Mode=OneWay, FallbackValue=0, TargetNullValue=0}"
+                                     Foreground="{StaticResource ModuleAccent}" AutomationProperties.Name="Заполненность мест"/>
+                        <TextBlock Text="{Binding OccupancyLabel}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <WrapPanel Grid.Row="3">
+                        <Button Content="Открыть / закрыть" Command="{Binding ToggleCommand}" CommandParameter="Toggle"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Ученики">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Список учащихся" Style="{StaticResource ModuleLabel}"/>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Students}" AutomationProperties.Name="Ученики">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Житель" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Возраст" Width="90" Binding="{Binding Age}"/>
+                            <DataGridTextColumn Header="Уровень" Width="1.4*" Binding="{Binding EducationLabel}"/>
+                            <DataGridTextColumn Header="Дней обучения" Width="120" Binding="{Binding StudyDays}"/>
+                            <DataGridTextColumn Header="Статус" Width="1.2*" Binding="{Binding StatusLabel}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Выпуск и история">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="События заведения" Style="{StaticResource ModuleLabel}"/>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding History}" AutomationProperties.Name="История заведения">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Дата" Width="115" Binding="{Binding Date}"/>
+                            <DataGridTextColumn Header="Событие" Width="*" Binding="{Binding Message}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

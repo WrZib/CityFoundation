@@ -5,7 +5,7 @@ using Library.Population;
 namespace Library.Transport;
 
 public enum JourneyStatus { Moving, WaitingForTraffic, WaitingForBus, Blocked, Arrived }
-public enum VehicleKind { Car, Bus }
+public enum VehicleKind { Car, Bus, Ambulance }
 
 public sealed class Journey
 {
