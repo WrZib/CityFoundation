@@ -22,12 +22,12 @@
             <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
         </WrapPanel>
         <DataGrid Grid.Row="1" ItemsSource="{Binding Facilities}" SelectedValuePath="BuildingId"
-                  SelectedValue="{Binding SelectedId, Mode=TwoWay}" IsEnabled="{Binding IsEditable}"
+                  SelectedValue="{Binding SelectedId, Mode=TwoWay}"
                   AutomationProperties.Name="Список медицинских учреждений">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Учреждение" Width="1.5*" MinWidth="150" Binding="{Binding Name}"/>
                 <DataGridTextColumn Header="Тип" Width="*" MinWidth="120" Binding="{Binding TypeLabel}"/>
-                <DataGridTextColumn Header="Клетка" Width="70" MinWidth="65" Binding="{Binding Cell}"/>
+                <DataGridTextColumn Header="Клетка" Width="80" MinWidth="70" Binding="{Binding CellLabel}"/>
                 <DataGridTextColumn Header="Койки" Width="95" MinWidth="85" Binding="{Binding BedsLabel}"/>
                 <DataGridTextColumn Header="Очередь" Width="110" MinWidth="95" Binding="{Binding QueueLabel}"/>
                 <DataGridTextColumn Header="Кадры" Width="105" MinWidth="84" Binding="{Binding Staffing}"/>

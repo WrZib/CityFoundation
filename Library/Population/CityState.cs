@@ -1,3 +1,5 @@
+using Library.Education;
+using Library.Healthcare;
 using Library.Models;
 using Library.Personnel;
 using Library.Textile;
@@ -116,6 +118,8 @@ public sealed class CityState
 {
     public PersonnelState Personnel { get; set; } = new();
     public TextileState Textile { get; set; } = new();
+    public HealthcareState Healthcare { get; set; } = new();
+    public EducationState Education { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();

@@ -18,7 +18,7 @@ namespace CityFoundation
     /// <summary>
     /// Логика взаимодействия для MedicalFacilityListWindow.xaml
     /// </summary>
-    public partial class MedicalFacilityListWindow : Page
+    public partial class MedicalFacilityListWindow : Window
     {
         public MedicalFacilityListWindow()
         {
