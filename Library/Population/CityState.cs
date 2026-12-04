@@ -3,6 +3,7 @@ using Library.Healthcare;
 using Library.Models;
 using Library.Personnel;
 using Library.Textile;
+using Library.Industry;
 using Library.Transport;
 using System.Text.Json.Serialization;
 
@@ -10,9 +11,9 @@ namespace Library.Population;
 
 public enum Sex { Female, Male }
 public enum EducationLevel { None, Secondary, Vocational, Higher }
-public enum BuildingKind { Home, Workplace, School, College, University }
+public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport, BusStop, TransitControlCenter }
 public enum CommutePreference { Walk, Car, Bus }
-public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity }
+public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity, Flying, Sailing }
 
 public readonly record struct MapPosition(double X, double Y)
 {
@@ -79,6 +80,8 @@ public sealed class Resident
     public Guid? OwnedVehicleId { get; set; }
     public Guid? CurrentVehicleId { get; set; }
     public Guid? CurrentBuildingId { get; set; }
+    public Guid? CurrentScheduledTripId { get; set; }
+    public Guid? CurrentBusBookingId { get; set; }
     public MapPosition Position { get; set; }
     public Journey? Journey { get; set; }
     public ResidentActivity Activity { get; set; } = ResidentActivity.AtHome;
@@ -120,11 +123,14 @@ public sealed class CityState
     public TextileState Textile { get; set; } = new();
     public HealthcareState Healthcare { get; set; } = new();
     public EducationState Education { get; set; } = new();
+    public IndustryState Industry { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();
     public List<Vehicle> Vehicles { get; set; } = new();
     public List<BusLine> BusLines { get; set; } = new();
+    public List<BusPassengerBooking> BusBookings { get; set; } = new();
+    public Library.Transport.ScheduledTransportState ScheduledTransport { get; set; } = new();
     public DemographySettings Demography { get; set; } = new();
     public DateTime LastDemographyDate { get; set; } = Simulation.GameClock.Epoch;
     public DateTime LastHousingWearDate { get; set; } = Simulation.GameClock.Epoch;

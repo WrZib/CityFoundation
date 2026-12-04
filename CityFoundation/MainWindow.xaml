@@ -326,6 +326,7 @@
                             <Button Content="Природа"         Tag="Nature"     Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Население"       Tag="Population" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Экономика"       Tag="Economy"    Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
+                            <Button Content="Транспорт"       Tag="Transport" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                         </WrapPanel>
                     </Grid>
                 </Border>

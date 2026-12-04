@@ -8,6 +8,7 @@ using Library.Persistence;
 using Library.Simulation;
 using Library.Population;
 using Library.Textile;
+using Library.Industry;
 using Library.Transport;
 
 namespace CityFoundation.ViewModels;
@@ -206,6 +207,34 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var name = CityBuildingService.Find(World!, factory.BuildingId)!.Name;
         Notifications.Information("Текстильная фабрика построена", $"{name}: три цеха и 12 штатных мест.");
     });
+    public Guid? PlaceIndustryProcessor(RoadCell cell, ResourceType resource, MaterialType output)
+    {
+        Guid? buildingId = null;
+        RunCityAction("Строительство перерабатывающего предприятия", () =>
+        {
+            var building = new CityBuildingService().Place(World!, cell, BuildingKind.Workplace);
+            new IndustryService().RegisterProcessor(World!, building.Id, resource, output);
+            building.Name = $"Цех переработки {World!.City.Industry.Processors.Count}";
+            buildingId = building.Id;
+            Status = $"{building.Name}: переработка ресурса «{resource}» в материал «{output}».";
+        });
+        return buildingId;
+    }
+
+    public Guid? PlaceIndustryPowerPlant(RoadCell cell, PowerSource source, double capacity)
+    {
+        Guid? buildingId = null;
+        RunCityAction("Строительство электростанции", () =>
+        {
+            var building = new CityBuildingService().Place(World!, cell, BuildingKind.Workplace);
+            new IndustryService().RegisterPowerPlant(World!, building.Id, source, capacity,
+                source is PowerSource.Wind or PowerSource.Solar or PowerSource.Hydro ? 0 : 1);
+            building.Name = $"Электростанция {World!.City.Industry.PowerPlants.Count}";
+            buildingId = building.Id;
+            Status = $"{building.Name}: электростанция «{source}», мощность {capacity:F1} ед./мин.";
+        });
+        return buildingId;
+    }
     public void RepairHome(Guid id) => RunCityAction("Ремонт дома", () => HousingService.Repair(World!, id, 25));
     public void RemoveBuilding(RoadCell cell) => RunCityAction("Снос здания", () =>
     {

@@ -17,6 +17,7 @@ using Microsoft.Win32;
 using System.Windows.Threading;
 using Library.Population;
 using Library.Textile;
+using Library.Industry;
 using System.Windows.Media;
 
 namespace CityFoundation;
@@ -46,7 +47,7 @@ public partial class MainWindow : Window
         initialWorld = world;
         DataContext = viewModel;
         viewModel.CityChanged += () =>
-        { if (viewModel.IsReady) renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); };
+        { if (viewModel.IsReady) { renderer?.RefreshCity(viewModel.SelectedResidentId, viewModel.PreviewRoute); terminalWindow?.RefreshFromCity(); busStopWindow?.RefreshFromCity(); transitControlWindow?.RefreshFromCity(); } };
         viewModel.FocusCityRequested += () => renderer?.FocusCity();
         viewModel.FocusResidentRequested += position => renderer?.FocusPosition(position);
         Closed += (_, _) => { CompositionTarget.Rendering -= OnRendering; elapsed.Stop(); renderer?.Dispose(); };
@@ -119,6 +120,10 @@ public partial class MainWindow : Window
     {
         housingCard?.Close(); housingCard = null;
         housingBrowser?.Close(); housingBrowser = null;
+        terminalWindow?.Close(); terminalWindow = null;
+        busStopWindow?.Close(); busStopWindow = null;
+        transitControlWindow?.Close(); transitControlWindow = null;
+        industryWindow?.Close(); industryWindow = null;
         viewModel.Status = "Отрисовка карты...";
         await renderer!.SetWorldAsync(viewModel.World!);
         if (viewModel.World!.City.Buildings.Count > 0) renderer.FocusCity();
@@ -277,7 +282,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -315,9 +320,14 @@ public partial class MainWindow : Window
         "BUILD_Workplace" => "Рабочие места · 20",
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
+        "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
         "BUILD_School" => "Школа · 30 мест",
         "BUILD_College" => "Колледж · 30 мест",
         "BUILD_University" => "Университет · 30 мест",
+        "BUILD_Airport" => "Построить аэропорт",
+        "BUILD_Seaport" => "Построить морской порт",
+        "BUILD_BusStop" => "Построить автобусную остановку",
+        "BUILD_TransitControlCenter" => "Построить управление автобусными маршрутами",
         "BUILD_Erase" => "Снести здание",
         "POP_Settle" => "Заселить семью",
         "POP_Demo" => "Демонстрационный район",
@@ -337,6 +347,7 @@ public partial class MainWindow : Window
         if (_activeTool == "HOME_List") { OpenHousingBrowser(); return; }
         if (_activeTool == "POP_Personnel") { OpenPersonnel(); return; }
         if (_activeTool == "TEXTILE_List") { OpenTextileList(); return; }
+        if (_activeTool == "INDUSTRY_Manager") { OpenIndustryManager(); return; }
         if (_activeTool == "TEXTILE_Build")
         {
             renderer?.SetMapTool(viewModel.PlaceTextileFactory, groundPlacement: true);
@@ -403,12 +414,55 @@ public partial class MainWindow : Window
     private PersonnelWindow? personnelWindow;
     private TextileFactoryListWindow? textileList;
     private TextileFactoryCardWindow? textileCard;
+    private IndustryWindow? industryWindow;
+    private IndustryFacilityCardWindow? industryFacilityCard;
+    private TerminalWindow? terminalWindow;
+    private BusStopWindow? busStopWindow;
+    private TransitControlWindow? transitControlWindow;
 
     private void OpenBuildingCard(Guid id)
     {
         if (!viewModel.EnsureReady("Выбор здания")) return;
-        if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
+        var building = viewModel.World!.City.Buildings.FirstOrDefault(b => b.Id == id);
+        if (building?.Kind is BuildingKind.Airport or BuildingKind.Seaport) OpenTerminal(id);
+        else if (building?.Kind == BuildingKind.BusStop) OpenBusStop(id);
+        else if (building?.Kind == BuildingKind.TransitControlCenter) OpenTransitControl(id);
+        else if (viewModel.World!.City.Industry.Processors.Any(p => p.BuildingId == id) ||
+                 viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id)) OpenIndustryFacilityCard(id);
+        else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
         else OpenHousingCard(id);
+    }
+
+    private void OpenTerminal(Guid id)
+    {
+        if (!viewModel.EnsureReady("Открытие транспортного терминала")) return;
+        if (terminalWindow != null)
+        {
+            if (terminalWindow.DataContext is Guid existing && existing == id) { terminalWindow.Activate(); return; }
+            terminalWindow.Close();
+        }
+        terminalWindow = new TerminalWindow(this, viewModel, id) { DataContext = id };
+        terminalWindow.Closed += (_, _) => terminalWindow = null;
+        terminalWindow.Show();
+    }
+
+    private void OpenBusStop(Guid id)
+    {
+        if (!viewModel.EnsureReady("Открытие автобусной остановки")) return;
+        if (busStopWindow?.DataContext is Guid existing && existing == id) { busStopWindow.Activate(); return; }
+        busStopWindow?.Close();
+        busStopWindow = new BusStopWindow(this, viewModel, id) { DataContext = id };
+        busStopWindow.Closed += (_, _) => busStopWindow = null;
+        busStopWindow.Show();
+    }
+
+    private void OpenTransitControl(Guid id)
+    {
+        if (!viewModel.EnsureReady("Открытие управления общественным транспортом")) return;
+        if (transitControlWindow != null) { transitControlWindow.Activate(); return; }
+        transitControlWindow = new TransitControlWindow(this, viewModel, id);
+        transitControlWindow.Closed += (_, _) => transitControlWindow = null;
+        transitControlWindow.Show();
     }
 
     private void OpenPersonnel(Guid? organizationId = null)
@@ -424,6 +478,81 @@ public partial class MainWindow : Window
         personnelWindow = new PersonnelWindow(this, new PersonnelViewModel(viewModel, organizationId));
         personnelWindow.Closed += (_, _) => personnelWindow = null;
         personnelWindow.Show();
+    }
+
+
+    private Guid? PlaceIndustryProcessor(RoadCell cell, ResourceType resource, MaterialType output)
+    {
+        Guid? id = null;
+        var world = viewModel.World!;
+        viewModel.RunModuleAction(world, "Строительство перерабатывающего предприятия", () =>
+        {
+            var building = new CityBuildingService().Place(world, cell, BuildingKind.Workplace);
+            new IndustryService().RegisterProcessor(world, building.Id, resource, output);
+            building.Name = $"Переработка: {resource switch { ResourceType.Stone => "Камень", ResourceType.Iron => "Железная руда", ResourceType.Copper => "Медная руда", ResourceType.Oil => "Нефть", ResourceType.Gas => "Газ", _ => resource.ToString() }}";
+            id = building.Id;
+        }, refreshResidents: true);
+        return id;
+    }
+
+    private Guid? PlaceIndustryPowerPlant(RoadCell cell, PowerSource source, double capacity)
+    {
+        Guid? id = null;
+        var world = viewModel.World!;
+        viewModel.RunModuleAction(world, "Строительство электростанции", () =>
+        {
+            var building = new CityBuildingService().Place(world, cell, BuildingKind.Workplace);
+            new IndustryService().RegisterPowerPlant(world, building.Id, source, capacity,
+                source is PowerSource.Wind or PowerSource.Solar or PowerSource.Hydro ? 0 : 1);
+            building.Name = $"{source switch { PowerSource.Gas => "Газовая", PowerSource.Oil => "Нефтяная", PowerSource.Coal => "Угольная", PowerSource.Wind => "Ветровая", PowerSource.Solar => "Солнечная", PowerSource.Hydro => "Гидроэлектростанция", _ => "Электростанция" }} электростанция";
+            id = building.Id;
+        }, refreshResidents: true);
+        return id;
+    }
+
+    private void OpenIndustryManager()
+    {
+        if (!viewModel.EnsureReady("Промышленность и энергетика")) return;
+        if (industryWindow != null)
+        {
+            if (!industryWindow.IsVisible) industryWindow.Show();
+            industryWindow.Activate();
+            return;
+        }
+        industryWindow = new IndustryWindow(this, viewModel.World!,
+            (resource, output) =>
+            {
+                industryWindow?.Hide();
+                renderer?.SetMapTool(cell =>
+                {
+                    var id = PlaceIndustryProcessor(cell, resource, output);
+                    if (id is Guid created)
+                    {
+                        renderer?.ClearPaintBrush();
+                        industryWindow?.Show();
+                        OpenIndustryFacilityCard(created);
+                    }
+                }, groundPlacement: true);
+                viewModel.Status = "Выберите свободную клетку рядом с дорогой для перерабатывающего предприятия.";
+            },
+            (source, capacity) =>
+            {
+                industryWindow?.Hide();
+                renderer?.SetMapTool(cell =>
+                {
+                    var id = PlaceIndustryPowerPlant(cell, source, capacity);
+                    if (id is Guid created)
+                    {
+                        renderer?.ClearPaintBrush();
+                        industryWindow?.Show();
+                        OpenIndustryFacilityCard(created);
+                    }
+                }, groundPlacement: true);
+                viewModel.Status = "Выберите свободную клетку рядом с дорогой для электростанции.";
+            },
+            OpenIndustryFacilityCard);
+        industryWindow.Closed += (_, _) => industryWindow = null;
+        industryWindow.Show();
     }
 
     private void OpenTextileList()
@@ -445,6 +574,27 @@ public partial class MainWindow : Window
         }, id => OpenPersonnel(id)));
         textileList.Closed += (_, _) => textileList = null;
         textileList.Show();
+    }
+
+    private void OpenIndustryFacilityCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка промышленного предприятия")) return;
+        var exists = viewModel.World!.City.Industry.Processors.Any(p => p.BuildingId == id) ||
+                     viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id);
+        if (!exists)
+        {
+            viewModel.ReportFailure("Карточка предприятия", "Промышленная специализация больше не существует.");
+            return;
+        }
+        if (industryFacilityCard?.IsVisible == true && industryFacilityCard.Tag is Guid currentId && currentId == id)
+        {
+            industryFacilityCard.Activate();
+            return;
+        }
+        industryFacilityCard?.Close();
+        industryFacilityCard = new IndustryFacilityCardWindow(this, viewModel.World, id) { Tag = id };
+        industryFacilityCard.Closed += (_, _) => industryFacilityCard = null;
+        industryFacilityCard.Show();
     }
 
     private void OpenTextileCard(Guid id)
@@ -518,6 +668,7 @@ public partial class MainWindow : Window
         "Nature" => "Природа",
         "Population" => "Население",
         "Economy" => "Экономика",
+        "Transport" => "Наземный, морской и воздушный транспорт",
         _ => tag
     };
 
@@ -525,11 +676,12 @@ public partial class MainWindow : Window
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
-        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "BUILD_Erase" },
+        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
-        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Bus", "POP_Personnel" },
+        "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
+        "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
         _ => Array.Empty<string>()
     };
