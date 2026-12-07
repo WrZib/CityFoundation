@@ -1,3 +1,4 @@
+using Library.Commerce;
 using Library.Construction;
 using Library.Education;
 using Library.Finance;
@@ -30,6 +31,10 @@ public sealed class CityBuildingService
             BuildingKind.Airport => 100_000m,
             BuildingKind.FactoryWorkshop => 25_000m,
             BuildingKind.AutoPlant => 60_000m,
+            //стоимость коммерческих объектов
+            BuildingKind.Shop => 12_000m,
+            BuildingKind.Cafe => 18_000m,
+            BuildingKind.GasStation => 30_000m,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -76,6 +81,10 @@ public sealed class CityBuildingService
                 BuildingKind.MedicalHospital => 20,
                 BuildingKind.FactoryWorkshop => 30,
                 BuildingKind.AutoPlant => 100,
+                //число рабочих мест в коммерческих объектах
+                BuildingKind.Shop => 4,
+                BuildingKind.Cafe => 5,
+                BuildingKind.GasStation => 3,
                 _ => 30
             },
             RequiredEducation = kind switch
@@ -116,6 +125,7 @@ public sealed class CityBuildingService
         EducationFacilityService.Remove(world, id);
         FireStationService.Remove(world, id);
         PoliceFacilityService.Remove(world, id);
+        CommerceService.Remove(world, id);
 
         Library.Industry.IndustryService.RemoveForBuilding(world, id);
         world.City.Buildings.Remove(building);
@@ -138,6 +148,10 @@ public sealed class CityBuildingService
         BuildingKind.TransitControlCenter => "Управление общественного транспорта",
         BuildingKind.FactoryWorkshop => "Цех завода",
         BuildingKind.AutoPlant => "Автозавод",
+        //названия коммерческих объектов
+        BuildingKind.Shop => "Магазин",
+        BuildingKind.Cafe => "Кафе",
+        BuildingKind.GasStation => "Автозаправка",
         _ => "Здание"
     };
 

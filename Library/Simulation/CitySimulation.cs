@@ -1,3 +1,4 @@
+using Library.Commerce;
 using Library.FireService;
 using Library.Finance;
 using Library.Industry;
@@ -34,6 +35,7 @@ public static class CitySimulation
         engine.AddSystem(new HealthcareSystem());
         engine.AddSystem(new EducationSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
+        engine.AddSystem(new CommerceSystem());
         engine.AddSystem(new FireSimulationSystem());
         engine.AddSystem(new PoliceSimulationSystem());
         engine.AddSystem(new FinanceSystem());

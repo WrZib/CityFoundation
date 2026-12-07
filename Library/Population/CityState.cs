@@ -9,12 +9,13 @@ using Library.Textile;
 using Library.Transport;
 using System.Text.Json.Serialization;
 using Library.Finance;
+using Library.Commerce;
 
 namespace Library.Population;
 
 public enum Sex { Female, Male }
 public enum EducationLevel { None, Secondary, Vocational, Higher }
-public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport, BusStop, TransitControlCenter, FactoryWorkshop, AutoPlant, MedicalHospital, MedicalClinic }
+public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport, BusStop, TransitControlCenter, FactoryWorkshop, AutoPlant, MedicalHospital, MedicalClinic, Shop, Cafe, GasStation }
 public enum CommutePreference { Walk, Car, Bus }
 public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity, Flying, Sailing }
 
@@ -129,6 +130,8 @@ public sealed class CityState
     public PoliceServiceState Police { get; set; } = new();
     public EducationState Education { get; set; } = new();
     public IndustryState Industry { get; set; } = new();
+    //состояние коммерции: магазины, кафе и автозаправки
+    public CommerceState Commerce { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();
