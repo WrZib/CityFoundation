@@ -1197,8 +1197,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var model = new ExtractionViewModel(viewModel.World);
-        var window = new ExtractionWindow(this, model);
+        var model = new ExtractionViewModel(viewModel.World.ExtractionSystem, viewModel.World);
+        var window = new ExtractionWindow { DataContext = model, Owner = this };
         window.Show();
     }
 } 
