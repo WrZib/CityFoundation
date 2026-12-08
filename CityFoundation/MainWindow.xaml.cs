@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Library.Commerce;
 using Library.Models;
 using CityFoundation.Rendering;
 using CityFoundation.ViewModels;
@@ -140,6 +141,9 @@ public partial class MainWindow : Window
         busStopWindow?.Close(); busStopWindow = null;
         transitControlWindow?.Close(); transitControlWindow = null;
         industryWindow?.Close(); industryWindow = null;
+        //закрываем окна коммерции при смене мира
+        commerceWindow?.Close(); commerceWindow = null;
+        commerceCard?.Close(); commerceCard = null;
         fireList?.Close(); fireList = null;
         fireCard?.Close(); fireCard = null;
         policeList?.Close(); policeList = null;
@@ -302,7 +306,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Commerce" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -343,6 +347,10 @@ public partial class MainWindow : Window
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
         "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
+        "COM_Shop" => "Построить магазин",
+        "COM_Cafe" => "Построить кафе",
+        "COM_Gas" => "Построить автозаправку",
+        "COM_List" => "Список коммерческих объектов",
         "EDU_School" => "Школа",
         "EDU_College" => "Колледж",
         "EDU_University" => "Университет",
@@ -445,6 +453,20 @@ public partial class MainWindow : Window
             return;
         }
         if (_activeTool == "INDUSTRY_Manager") { OpenIndustryManager(); return; }
+        //инструменты коммерции
+        if (_activeTool == "COM_List") { OpenCommerceManager(); return; }
+        if (_activeTool is "COM_Shop" or "COM_Cafe" or "COM_Gas")
+        {
+            var commerceType = _activeTool switch
+            {
+                "COM_Cafe" => CommerceType.Cafe,
+                "COM_Gas" => CommerceType.GasStation,
+                _ => CommerceType.Shop
+            };
+            renderer?.SetMapTool(cell => viewModel.PlaceCommerceFacility(cell, commerceType), groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку рядом с дорогой для коммерческого объекта.";
+            return;
+        }
         if (_activeTool == "TEXTILE_Build")
         {
             renderer?.SetMapTool(viewModel.PlaceTextileFactory, groundPlacement: true);
@@ -661,6 +683,8 @@ public partial class MainWindow : Window
     private PoliceFacilityCardWindow? policeCard;
     private IndustryWindow? industryWindow;
     private IndustryFacilityCardWindow? industryFacilityCard;
+    private CommerceWindow? commerceWindow;
+    private CommerceCardWindow? commerceCard;
     private TerminalWindow? terminalWindow;
     private BusStopWindow? busStopWindow;
     private TransitControlWindow? transitControlWindow;
@@ -679,6 +703,8 @@ public partial class MainWindow : Window
         else if (EducationFacilityService.Find(viewModel.World!, id) != null) OpenEducationCard(id);
         else if (FireStationService.Find(viewModel.World!, id) != null) OpenFireStationCard(id);
         else if (PoliceFacilityService.Find(viewModel.World!, id) != null) OpenPoliceFacilityCard(id);
+        //клик по коммерческому зданию открывает его карточку
+        else if (CommerceService.Find(viewModel.World!, id) != null) OpenCommerceCard(id);
         else OpenHousingCard(id);
     }
 
@@ -823,6 +849,50 @@ public partial class MainWindow : Window
         }, id => OpenPersonnel(id)));
         textileList.Closed += (_, _) => textileList = null;
         textileList.Show();
+    }
+
+    //открывает окно управления коммерцией
+    private void OpenCommerceManager()
+    {
+        if (!viewModel.EnsureReady("Коммерция")) return;
+        if (commerceWindow != null)
+        {
+            if (!commerceWindow.IsVisible) commerceWindow.Show();
+            commerceWindow.Activate();
+            return;
+        }
+        commerceWindow = new CommerceWindow(this, viewModel.World!, type =>
+        {
+            commerceWindow?.Hide();
+            renderer?.SetMapTool(cell =>
+            {
+                var id = viewModel.PlaceCommerceFacility(cell, type);
+                if (id is Guid created)
+                {
+                    renderer?.ClearPaintBrush();
+                    commerceWindow?.Show();
+                    OpenCommerceCard(created);
+                }
+            }, groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку рядом с дорогой для коммерческого объекта.";
+        }, OpenCommerceCard);
+        commerceWindow.Closed += (_, _) => commerceWindow = null;
+        commerceWindow.Show();
+    }
+
+    //открывает карточку коммерческой точки
+    private void OpenCommerceCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка коммерческого объекта")) return;
+        if (CommerceService.Find(viewModel.World!, id) == null)
+        {
+            viewModel.ReportFailure("Карточка коммерческого объекта", "Объект уже снесён.");
+            return;
+        }
+        commerceCard?.Close();
+        commerceCard = new CommerceCardWindow(this, viewModel, id);
+        commerceCard.Closed += (_, _) => commerceCard = null;
+        commerceCard.Show();
     }
 
     private void OpenIndustryFacilityCard(Guid id)
@@ -1100,6 +1170,7 @@ public partial class MainWindow : Window
         "Roads" => "Дороги",
         "Housing" => "Жильё",
         "Industry" => "Промышленность",
+        "Commerce" => "Коммерция",
         "Utilities" => "ЖКХ",
         "Services" => "Службы",
         "Nature" => "Природа",
@@ -1115,6 +1186,8 @@ public partial class MainWindow : Window
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant" },
+        //инструменты раздела коммерции
+        "Commerce" => new[] { "COM_Shop", "COM_Cafe", "COM_Gas", "COM_List", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[]
         {
@@ -1197,8 +1270,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var model = new ExtractionViewModel(viewModel.World);
-        var window = new ExtractionWindow(this, model);
+        var model = new ExtractionViewModel(viewModel.World.ExtractionSystem, viewModel.World);
+        var window = new ExtractionWindow { DataContext = model, Owner = this };
         window.Show();
     }
 } 
