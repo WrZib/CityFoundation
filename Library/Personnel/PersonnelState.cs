@@ -41,7 +41,7 @@ public sealed record Department(Guid Id, Guid OrganizationId, string Name);
 /// <summary>A department subdivision to which staffing positions belong.</summary>
 public sealed record Division(Guid Id, Guid DepartmentId, string Name);
 
-public enum JobRole { General, Director, WorkshopLead, Technologist, Spinner, Weaver, Seamster, Storekeeper, Doctor, Paramedic }
+public enum JobRole { General, Director, WorkshopLead, Technologist, Spinner, Weaver, Seamster, Storekeeper, Doctor, Paramedic, Firefighter, PoliceOfficer }
 public enum EmploymentSource { Ordinary, Manual, Automatic, Existing }
 
 /// <summary>Qualifications needed for a position, independent of the building's requirements.</summary>
