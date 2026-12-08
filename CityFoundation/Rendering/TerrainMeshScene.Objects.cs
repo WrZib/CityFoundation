@@ -186,16 +186,32 @@ public sealed partial class TerrainMeshScene
     private static Model3DGroup CreateBuilding(BuildingKind kind, int variant, HousingDetails? housing = null)
     {
         var b = new MeshPrimitives(); var wall = kind == BuildingKind.Workplace ? Color.FromRgb(180, 178, 158) :
-            kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital ? Color.FromRgb(200, 220, 230) : Color.FromRgb(226, 211, 173);
+            kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital ? Color.FromRgb(200, 220, 230) :
+            //цвета стен коммерческих зданий
+            kind == BuildingKind.Shop ? Color.FromRgb(234, 220, 190) :
+            kind == BuildingKind.Cafe ? Color.FromRgb(214, 192, 158) :
+            kind == BuildingKind.GasStation ? Color.FromRgb(228, 224, 212) : Color.FromRgb(226, 211, 173);
         var roof = kind == BuildingKind.Home ? variant % 3 == 0 ? Color.FromRgb(141, 94, 77) : variant % 3 == 1 ? Color.FromRgb(108, 132, 121) : Color.FromRgb(165, 113, 83) :
-            kind == BuildingKind.MedicalClinic ? Color.FromRgb(110, 150, 170) : kind == BuildingKind.MedicalHospital ? Color.FromRgb(80, 120, 140) : Color.FromRgb(113, 129, 137);
-        double h = kind == BuildingKind.Home ? .38 + variant % 2 * .18 : kind == BuildingKind.Workplace ? .45 : .67;
+            kind == BuildingKind.MedicalClinic ? Color.FromRgb(110, 150, 170) : kind == BuildingKind.MedicalHospital ? Color.FromRgb(80, 120, 140) :
+            //цвета крыш коммерческих зданий
+            kind == BuildingKind.Shop ? Color.FromRgb(191, 86, 72) :
+            kind == BuildingKind.Cafe ? Color.FromRgb(124, 84, 58) :
+            kind == BuildingKind.GasStation ? Color.FromRgb(196, 74, 66) : Color.FromRgb(113, 129, 137);
+        double h = kind switch
+        {
+            BuildingKind.Home => .38 + variant % 2 * .18,
+            BuildingKind.Workplace => .45,
+            BuildingKind.Shop => .38,
+            BuildingKind.Cafe => .40,
+            BuildingKind.GasStation => .14,
+            _ => .67
+        };
         if (housing != null)
         {
             h = .12 + housing.Floors * .30;
             wall = MeshPrimitives.Shade(wall, 1 - housing.AppearanceStage * .13);
         }
-        if (kind != BuildingKind.BusStop) b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
+        if (kind is not (BuildingKind.BusStop or BuildingKind.GasStation)) b.Box(-.34, -.34, .34, .34, 0, h, wall, roof);
         if (kind == BuildingKind.Airport)
         {
             var runway = Color.FromRgb(79, 91, 96);
@@ -257,13 +273,40 @@ public sealed partial class TerrainMeshScene
             b.Quad(new(-.12, .02, .301), new(.12, .02, .301), new(.12, .22, .301), new(-.12, .22, .301), door);
             b.Cone(.24, .18, h * .7, .12, .40, silo, 10);
         }
+        //отдельный вид для магазина: навес и вывеска
+        else if (kind == BuildingKind.Shop)
+        {
+            var awning = Color.FromRgb(191, 86, 72);
+            b.Box(-.36, .34, .36, .42, .31, .35, awning, MeshPrimitives.Shade(awning, 1.15));
+            b.Quad(new(-.22, .25, .342), new(.22, .25, .342), new(.22, .31, .342), new(-.22, .31, .342), Color.FromRgb(244, 226, 160));
+        }
+        //отдельный вид для кафе: навес и вывеска
+        else if (kind == BuildingKind.Cafe)
+        {
+            var awning = Color.FromRgb(124, 84, 58);
+            b.Box(-.32, .34, .30, .42, .33, .37, awning, MeshPrimitives.Shade(awning, 1.15));
+            b.Box(-.10, .40, .14, .44, .37, .46, Color.FromRgb(232, 196, 120), Color.FromRgb(204, 160, 82));
+        }
+        //отдельный вид для заправки: павильон, колонка и навес
+        else if (kind == BuildingKind.GasStation)
+        {
+            var canopy = Color.FromRgb(196, 74, 66);
+            var column = Color.FromRgb(186, 190, 194);
+            var pump = Color.FromRgb(220, 224, 228);
+            b.Box(-.32, -.28, -.04, .10, 0, .14, wall, roof);
+            b.Box(-.30, .18, -.24, .24, 0, .44, column, column);
+            b.Box(.22, .18, .28, .24, 0, .44, column, column);
+            b.Box(-.34, -.30, .34, .30, .44, .50, canopy, MeshPrimitives.Shade(canopy, 1.12));
+            b.Box(.08, -.04, .18, .06, 0, .18, pump, roof);
+            b.Box(.11, -.01, .15, .03, .18, .23, roof, roof);
+        }
         else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
         {
             // Стандартное поведение для остальных зданий
             b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
         }
         var window = Color.FromRgb(83, 119, 129);
-        for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
+        for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter or BuildingKind.GasStation) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
             {
                 double at = -.25 + i * .19, y = .13 + floor * (housing != null ? .30 : .24);
                 b.Quad(new(at, y, .341), new(at + .09, y, .341), new(at + .09, y + .12, .341), new(at, y + .12, .341), window);
@@ -288,7 +331,7 @@ public sealed partial class TerrainMeshScene
             for (int i = 0; i < housing.AppearanceStage * 3; i++)
                 b.Quad(new(-.3 + i * .09, .04, .343), new(-.27 + i * .09, .04, .343),
                     new(-.22 + i * .09, .18, .343), new(-.25 + i * .09, .18, .343), Color.FromRgb(105, 98, 85));
-        if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
+        if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter or BuildingKind.GasStation))
             b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
         return b.Finish();
     }

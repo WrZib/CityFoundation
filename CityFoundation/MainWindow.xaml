@@ -435,6 +435,7 @@
                             <Button Content="Дороги"          Tag="Roads"      Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Жильё"           Tag="Housing"    Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Промышленность"  Tag="Industry"   Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
+                            <Button Content="Коммерция"       Tag="Commerce"   Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="ЖКХ"             Tag="Utilities"  Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Службы"          Tag="Services"   Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Природа"         Tag="Nature"     Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>

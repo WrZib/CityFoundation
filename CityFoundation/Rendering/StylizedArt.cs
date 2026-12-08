@@ -14,13 +14,27 @@ public static class StylizedArt
         {
             dc.PushTransform(new ScaleTransform(unit, unit));
             var wall = kind switch { BuildingKind.Home => Color.FromRgb(229, 214, 175), BuildingKind.Workplace => Color.FromRgb(177, 177, 157),
-                BuildingKind.School => Color.FromRgb(221, 196, 149), BuildingKind.MedicalClinic or BuildingKind.MedicalHospital => Color.FromRgb(200, 220, 230), _ => Color.FromRgb(208, 202, 180) };
+                BuildingKind.School => Color.FromRgb(221, 196, 149), BuildingKind.MedicalClinic or BuildingKind.MedicalHospital => Color.FromRgb(200, 220, 230),
+                //цвета стен коммерческих зданий
+                BuildingKind.Shop => Color.FromRgb(234, 220, 190), BuildingKind.Cafe => Color.FromRgb(214, 192, 158),
+                BuildingKind.GasStation => Color.FromRgb(228, 224, 212), _ => Color.FromRgb(208, 202, 180) };
             var roof = kind switch { BuildingKind.Home => variant % 3 == 0 ? Color.FromRgb(137, 91, 76) : variant % 3 == 1 ? Color.FromRgb(102, 128, 120) : Color.FromRgb(164, 111, 79),
-                BuildingKind.Workplace => Color.FromRgb(104, 125, 126), BuildingKind.School => Color.FromRgb(134, 101, 81), _ => Color.FromRgb(109, 124, 146) };
-            double height = kind == BuildingKind.Home ? .38 + (variant % 2) * .18 : kind == BuildingKind.Workplace ? .46 : .67;
+                BuildingKind.Workplace => Color.FromRgb(104, 125, 126), BuildingKind.School => Color.FromRgb(134, 101, 81),
+                //цвета крыш коммерческих зданий
+                BuildingKind.Shop => Color.FromRgb(191, 86, 72), BuildingKind.Cafe => Color.FromRgb(124, 84, 58),
+                BuildingKind.GasStation => Color.FromRgb(196, 74, 66), _ => Color.FromRgb(109, 124, 146) };
+            double height = kind switch
+            {
+                BuildingKind.Home => .38 + (variant % 2) * .18,
+                BuildingKind.Workplace => .46,
+                BuildingKind.Shop => .38,
+                BuildingKind.Cafe => .40,
+                BuildingKind.GasStation => .14,
+                _ => .67
+            };
             if (housing != null) { height = .12 + housing.Floors * .30; wall = Shade(wall, 1 - housing.AppearanceStage * .13); }
             Quad(dc, Brush(66, 75, 63, 44), new(-.23, -.15), new(.53, -.15), new(.53, .55), new(-.23, .55));
-            if (kind != BuildingKind.BusStop) Box(dc, -.34, -.34, .34, .34, height, wall, roof);
+            if (kind is not (BuildingKind.BusStop or BuildingKind.GasStation)) Box(dc, -.34, -.34, .34, .34, height, wall, roof);
             if (kind == BuildingKind.Airport)
             {
                 Polygon(dc, Brush(79, 91, 96), P(-.43, -.40, .004), P(-.23, -.40, .004), P(-.23, .39, .004), P(-.43, .39, .004));
@@ -62,6 +76,27 @@ public static class StylizedArt
                 Box(dc, .08, .05, .23, .20, height + .30, Shade(wall, .82), roof, height);
                 Polygon(dc, Brush(226, 215, 176), P(-.25, -.35, height + .02), P(.04, -.35, height + .02), P(.04, -.05, height + .02), P(-.25, -.05, height + .02));
             }
+            //отдельный вид для магазина: навес и вывеска
+            else if (kind == BuildingKind.Shop)
+            {
+                Box(dc, -.36, .34, .36, .42, .35, Color.FromRgb(191, 86, 72), Color.FromRgb(214, 112, 96), .31);
+                Polygon(dc, Brush(244, 226, 160), P(-.22, .35, .25), P(.22, .35, .25), P(.22, .35, .31), P(-.22, .35, .31));
+            }
+            //отдельный вид для кафе: навес и вывеска
+            else if (kind == BuildingKind.Cafe)
+            {
+                Box(dc, -.32, .34, .30, .42, .37, Color.FromRgb(124, 84, 58), Color.FromRgb(146, 104, 76), .33);
+                Box(dc, -.10, .40, .14, .44, .46, Color.FromRgb(232, 196, 120), Color.FromRgb(204, 160, 82), .37);
+            }
+            //отдельный вид для заправки: павильон, колонка и навес
+            else if (kind == BuildingKind.GasStation)
+            {
+                Box(dc, -.32, -.28, -.04, .10, .14, wall, roof);
+                Box(dc, -.30, .18, -.24, .24, .44, Color.FromRgb(186, 190, 194), Color.FromRgb(186, 190, 194));
+                Box(dc, .22, .18, .28, .24, .44, Color.FromRgb(186, 190, 194), Color.FromRgb(186, 190, 194));
+                Box(dc, -.34, -.30, .34, .30, .50, Color.FromRgb(196, 74, 66), Color.FromRgb(214, 96, 86), .44);
+                Box(dc, .08, -.04, .18, .06, .20, Color.FromRgb(220, 224, 228), Color.FromRgb(196, 74, 66));
+            }
             else
                 Box(dc, -.11, -.11, .11, .11, height + .17, Shade(wall, 1.06), roof, height);
             if (kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital)
@@ -69,7 +104,7 @@ public static class StylizedArt
                 var crossColor = Color.FromRgb(220, 50, 50);
                 Polygon(dc, Solid(crossColor), P(-.1, -.1, height + .01), P(.1, -.1, height + .01), P(.1, .1, height + .01), P(-.1, .1, height + .01));
             }
-            for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
+            for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter or BuildingKind.GasStation) && floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
             for (int i = 0; i < 3; i++)
             {
                 double at = -.25 + i * .19, z = .13 + floor * (housing != null ? .30 : .24);
@@ -83,7 +118,7 @@ public static class StylizedArt
                 for (int i = 0; i < housing.AppearanceStage * 3; i++)
                     Polygon(dc, Brush(105, 98, 85), P(-.3 + i * .09, .346, .04),
                         P(-.27 + i * .09, .346, .04), P(-.22 + i * .09, .346, .18));
-            if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
+            if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter or BuildingKind.GasStation))
                 Polygon(dc, Brush(108, 94, 77), P(-.05, .35, 0), P(.05, .35, 0), P(.05, .35, .19), P(-.05, .35, .19));
             dc.Pop();
         }

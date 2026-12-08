@@ -1,6 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using CityFoundation;
+using CityFoundation.ViewModels;
 using Library.Commerce;
 using Library.Finance;
 using Library.Integration;
@@ -163,6 +171,55 @@ public class CommerceTests
             Assert.Equal(world.City.Commerce.LastProcessedHour, restored.City.Commerce.LastProcessedHour);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public void CommerceWindows_ShowFacilityAndCardData()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var world = CreateWorld();
+                var facility = new CommerceService().Place(world, new RoadCell(12, 11), CommerceType.Shop);
+                var viewModel = new MainViewModel();
+                viewModel.Attach(world);
+                var list = new CommerceWindow(null!, world, _ => { }, _ => { });
+                var card = new CommerceCardWindow(null!, viewModel, facility.BuildingId);
+
+                //размещаем окна, чтобы таблица и карточка заполнились данными
+                var listRoot = (FrameworkElement)list.Content;
+                listRoot.Measure(new Size(920, 560));
+                listRoot.Arrange(new Rect(0, 0, 920, 560));
+                listRoot.UpdateLayout();
+                var cardRoot = (FrameworkElement)card.Content;
+                cardRoot.Measure(new Size(520, 420));
+                cardRoot.Arrange(new Rect(0, 0, 520, 420));
+                cardRoot.UpdateLayout();
+
+                var grid = Visuals<DataGrid>(listRoot).Single();
+                Assert.Single(grid.Items.Cast<object>());
+                Assert.Contains(Visuals<TextBlock>(cardRoot), t => t.Text.StartsWith("Магазин"));
+                list.Close();
+                card.Close();
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Окно коммерции не успело открыться.");
+        if (failure != null) throw new Exception("Ошибка окна коммерции", failure);
+    }
+
+    //обходит визуальное дерево и возвращает элементы нужного типа
+    private static IEnumerable<T> Visuals<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) yield return match;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Visuals<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
     }
 
     [Fact]

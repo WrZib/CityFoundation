@@ -1,3 +1,4 @@
+using Library.Commerce;
 using Library.FireService;
 using Library.Generation;
 using Library.Industry;
@@ -221,6 +222,28 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var name = CityBuildingService.Find(World!, factory.BuildingId)!.Name;
         Notifications.Information("Текстильная фабрика построена", $"{name}: три цеха и 12 штатных мест.");
     });
+
+    //строит коммерческий объект и возвращает id здания
+    public Guid? PlaceCommerceFacility(RoadCell cell, CommerceType type)
+    {
+        Guid? buildingId = null;
+        RunCityAction("Строительство коммерческого объекта", () =>
+        {
+            var facility = new CommerceService().Place(World!, cell, type);
+            buildingId = facility.BuildingId;
+            var building = CityBuildingService.Find(World!, facility.BuildingId);
+            Status = $"Построено: {building?.Name}.";
+        });
+        return buildingId;
+    }
+
+    //открывает или закрывает коммерческую точку
+    public void SetCommerceEnabled(Guid buildingId, bool enabled) => RunCityAction("Управление коммерцией", () =>
+        new CommerceService().SetEnabled(World!, buildingId, enabled));
+
+    //закупает товар на склад коммерческой точки
+    public void RestockCommerce(Guid buildingId) => RunCityAction("Закупка товара", () =>
+        new CommerceService().Restock(World!, buildingId));
 
     public void PlaceMedicalClinic(RoadCell cell) => RunCityAction("Поликлиника", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.Clinic); Status = "Поликлиника построена."; });
     public void PlaceMedicalHospital(RoadCell cell) => RunCityAction("Городская больница", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.Hospital); Status = "Городская больница построена."; });
