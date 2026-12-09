@@ -1,5 +1,6 @@
 using Library.Commerce;
 using Library.Construction;
+using Library.ConstructionIndustry;
 using Library.Education;
 using Library.Finance;
 using Library.Healthcare;
@@ -35,6 +36,11 @@ public sealed class CityBuildingService
             BuildingKind.Shop => 12_000m,
             BuildingKind.Cafe => 18_000m,
             BuildingKind.GasStation => 30_000m,
+            //стоимость предприятий строительной промышленности
+            BuildingKind.CementPlant => 35_000m,
+            BuildingKind.ConcretePlant => 30_000m,
+            BuildingKind.BrickFactory => 25_000m,
+            BuildingKind.ConstructionCompany => 20_000m,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -85,6 +91,11 @@ public sealed class CityBuildingService
                 BuildingKind.Shop => 4,
                 BuildingKind.Cafe => 5,
                 BuildingKind.GasStation => 3,
+                //число рабочих мест на предприятиях строительной промышленности
+                BuildingKind.CementPlant => 12,
+                BuildingKind.ConcretePlant => 10,
+                BuildingKind.BrickFactory => 10,
+                BuildingKind.ConstructionCompany => 15,
                 _ => 30
             },
             RequiredEducation = kind switch
@@ -126,6 +137,7 @@ public sealed class CityBuildingService
         FireStationService.Remove(world, id);
         PoliceFacilityService.Remove(world, id);
         CommerceService.Remove(world, id);
+        ConstructionIndustryService.Remove(world, id);
 
         Library.Industry.IndustryService.RemoveForBuilding(world, id);
         world.City.Buildings.Remove(building);
@@ -152,6 +164,11 @@ public sealed class CityBuildingService
         BuildingKind.Shop => "Магазин",
         BuildingKind.Cafe => "Кафе",
         BuildingKind.GasStation => "Автозаправка",
+        //названия предприятий строительной промышленности
+        BuildingKind.CementPlant => "Цементный завод",
+        BuildingKind.ConcretePlant => "Бетонный завод",
+        BuildingKind.BrickFactory => "Кирпичный завод",
+        BuildingKind.ConstructionCompany => "Строительная организация",
         _ => "Здание"
     };
 

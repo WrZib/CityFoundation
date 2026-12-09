@@ -1,4 +1,5 @@
 using Library.Commerce;
+using Library.ConstructionIndustry;
 using Library.Models;
 using Library.Personnel;
 using Library.Population;
@@ -163,6 +164,8 @@ internal static class CityStateValidator
         PoliceValidation.Validate(world, buildingIds);
         //проверка данных коммерции
         CommerceValidation.Validate(world, buildingIds);
+        //проверка данных строительной промышленности
+        ConstructionValidation.Validate(world, buildingIds);
 
         bool Inside(RoadCell cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < world.TotalCellWidth / ConstructionGrid.CellSize && cell.Y < world.TotalCellHeight / ConstructionGrid.CellSize;
         bool Position(MapPosition point) => double.IsFinite(point.X) && double.IsFinite(point.Y) && point.X >= 0 && point.Y >= 0 &&
