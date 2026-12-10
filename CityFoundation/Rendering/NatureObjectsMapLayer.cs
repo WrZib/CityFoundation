@@ -41,7 +41,7 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
 
         foreach (var path in world.BicyclePaths)
         {
-            DrawArea(dc, path, Color.FromRgb(205, 190, 135));
+            DrawBicyclePath(dc, path);
         }
 
         foreach (var greenery in world.GreeneryAreas)
@@ -78,5 +78,61 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
             brush,
             pen,
             new Rect(x, y, width, height));
+    }
+    private void DrawBicyclePath(DrawingContext dc, NatureObject path)
+    {
+        double x = path.X * cellPixels;
+        double y = path.Y * cellPixels;
+        double width = path.Width * cellPixels;
+        double height = path.Height * cellPixels;
+
+        var rect = new Rect(x, y, width, height);
+
+        // Тёмная окантовка
+        var borderBrush = new SolidColorBrush(Color.FromRgb(65, 55, 50));
+        borderBrush.Freeze();
+
+        dc.DrawRectangle(borderBrush, null, rect);
+
+        // Красно-оранжевое покрытие
+        double inset = cellPixels * 0.07;
+
+        var surfaceRect = new Rect(
+            x + inset,
+            y + inset,
+            Math.Max(0, width - inset * 2),
+            Math.Max(0, height - inset * 2));
+
+        var surfaceBrush = new SolidColorBrush(Color.FromRgb(210, 75, 48));
+        surfaceBrush.Freeze();
+
+        dc.DrawRectangle(surfaceBrush, null, surfaceRect);
+
+        // Светлая прерывистая линия по центру
+        var linePen = new Pen(
+            new SolidColorBrush(Color.FromRgb(255, 220, 185)),
+            Math.Max(0.5, cellPixels * 0.045));
+
+        linePen.DashStyle = new DashStyle(new double[] { 4, 3 }, 0);
+        linePen.Freeze();
+
+        if (width >= height)
+        {
+            double centerY = y + height / 2;
+
+            dc.DrawLine(
+                linePen,
+                new Point(x + inset, centerY),
+                new Point(x + width - inset, centerY));
+        }
+        else
+        {
+            double centerX = x + width / 2;
+
+            dc.DrawLine(
+                linePen,
+                new Point(centerX, y + inset),
+                new Point(centerX, y + height - inset));
+        }
     }
 }

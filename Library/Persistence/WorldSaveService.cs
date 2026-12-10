@@ -12,7 +12,7 @@ namespace Library.Persistence;
 public sealed class WorldSaveService
 {
     private const int Magic = 0x43495459;
-    private const int Version = 4;
+    private const int Version = 5;
     private const int CellBytes = 7;
 
     public void Save(World world, string path)
@@ -71,8 +71,30 @@ public sealed class WorldSaveService
                                     }
                                 writer.Write(buffer);
                             }
+
+                // Сохранение объектов природы
+                byte[] parksData = JsonSerializer.SerializeToUtf8Bytes(world.Parks);
+                writer.Write(parksData.Length);
+                writer.Write(parksData);
+
+                byte[] treesData = JsonSerializer.SerializeToUtf8Bytes(world.PlacedTrees);
+                writer.Write(treesData.Length);
+                writer.Write(treesData);
+
+                byte[] bicyclePathsData = JsonSerializer.SerializeToUtf8Bytes(world.BicyclePaths);
+                writer.Write(bicyclePathsData.Length);
+                writer.Write(bicyclePathsData);
+
+                byte[] greeneryData = JsonSerializer.SerializeToUtf8Bytes(world.GreeneryAreas);
+                writer.Write(greeneryData.Length);
+                writer.Write(greeneryData);
+
+                byte[] pondsData = JsonSerializer.SerializeToUtf8Bytes(world.Ponds);
+                writer.Write(pondsData.Length);
+                writer.Write(pondsData);
             }
             // Replace only after the entire new snapshot has been written successfully.
+
             File.Move(temporary, fullPath, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -129,13 +151,34 @@ public sealed class WorldSaveService
             else world.City.LastDemographyDate = world.Clock.Now.Date;
             long terrainBytes = (long)width * height * WorldTile.ChunkCount * WorldTile.ChunkCount * WorldChunk.Size * WorldChunk.Size * CellBytes;
             long waterSectionBytes = uncompressedSize - counted.Position - terrainBytes;
-            bool hasWaterSection = version >= 4 || version == 3 && waterSectionBytes != 0;
-            if (hasWaterSection)
+
+            if (version >= 5)
             {
-                if (waterSectionBytes < 4 || (waterSectionBytes - 4) % 12 != 0) throw new InvalidDataException("Повреждён раздел водоёмов.");
                 int count = reader.ReadInt32();
-                if (count < 0 || count > 100000 || count != (waterSectionBytes - 4) / 12) throw new InvalidDataException("Некорректное число водоёмов.");
-                for (int i = 0; i < count; i++) world.WaterBodies.Add(new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadSingle()));
+
+                if (count < 0 || count > 100000)
+                    throw new InvalidDataException("Некорректное число водоёмов.");
+
+                for (int i = 0; i < count; i++)
+                    world.WaterBodies.Add(new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadSingle()));
+            }
+            else
+            {
+                bool hasWaterSection = version >= 4 || version == 3 && waterSectionBytes != 0;
+
+                if (hasWaterSection)
+                {
+                    if (waterSectionBytes < 4 || (waterSectionBytes - 4) % 12 != 0)
+                        throw new InvalidDataException("Повреждён раздел водоёмов.");
+
+                    int count = reader.ReadInt32();
+
+                    if (count < 0 || count > 100000 || count != (waterSectionBytes - 4) / 12)
+                        throw new InvalidDataException("Некорректное число водоёмов.");
+
+                    for (int i = 0; i < count; i++)
+                        world.WaterBodies.Add(new(reader.ReadInt32(), reader.ReadInt32(), reader.ReadSingle()));
+                }
             }
             var buffer = new byte[WorldChunk.Size * WorldChunk.Size * CellBytes];
             for (int tx = 0; tx < width; tx++)
@@ -160,7 +203,58 @@ public sealed class WorldSaveService
                                 }
                         }
                 }
-            if (reader.BaseStream.ReadByte() != -1) throw new InvalidDataException("Лишние данные в сохранении.");
+            // Загрузка объектов природы (формат версии 5 и выше)
+            if (version >= 5)
+            {
+                int parksLength = reader.ReadInt32();
+                if (parksLength < 0 || parksLength > 16_000_000)
+                    throw new InvalidDataException("Некорректные данные парков.");
+
+                byte[] parksData = new byte[parksLength];
+                reader.BaseStream.ReadExactly(parksData);
+                world.Parks = JsonSerializer.Deserialize<List<Park>>(parksData)
+                    ?? throw new InvalidDataException("Не удалось загрузить парки.");
+
+                int treesLength = reader.ReadInt32();
+                if (treesLength < 0 || treesLength > 16_000_000)
+                    throw new InvalidDataException("Некорректные данные деревьев.");
+
+                byte[] treesData = new byte[treesLength];
+                reader.BaseStream.ReadExactly(treesData);
+                world.PlacedTrees = JsonSerializer.Deserialize<List<PlacedTree>>(treesData)
+                    ?? throw new InvalidDataException("Не удалось загрузить деревья.");
+
+                int pathsLength = reader.ReadInt32();
+                if (pathsLength < 0 || pathsLength > 16_000_000)
+                    throw new InvalidDataException("Некорректные данные велодорожек.");
+
+                byte[] pathsData = new byte[pathsLength];
+                reader.BaseStream.ReadExactly(pathsData);
+                world.BicyclePaths = JsonSerializer.Deserialize<List<BicyclePath>>(pathsData)
+                    ?? throw new InvalidDataException("Не удалось загрузить велодорожки.");
+
+                int greeneryLength = reader.ReadInt32();
+                if (greeneryLength < 0 || greeneryLength > 16_000_000)
+                    throw new InvalidDataException("Некорректные данные озеленения.");
+
+                byte[] greeneryData = new byte[greeneryLength];
+                reader.BaseStream.ReadExactly(greeneryData);
+                world.GreeneryAreas = JsonSerializer.Deserialize<List<Greenery>>(greeneryData)
+                    ?? throw new InvalidDataException("Не удалось загрузить озеленение.");
+
+                int pondsLength = reader.ReadInt32();
+                if (pondsLength < 0 || pondsLength > 16_000_000)
+                    throw new InvalidDataException("Некорректные данные прудов.");
+
+                byte[] pondsData = new byte[pondsLength];
+                reader.BaseStream.ReadExactly(pondsData);
+                world.Ponds = JsonSerializer.Deserialize<List<Pond>>(pondsData)
+                    ?? throw new InvalidDataException("Не удалось загрузить пруды.");
+            }
+
+            if (reader.BaseStream.ReadByte() != -1)
+                throw new InvalidDataException("Лишние данные в сохранении.");
+
             ValidateWater(world);
             world.RebuildRoadNetwork();
             return world;

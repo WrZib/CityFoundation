@@ -405,8 +405,106 @@ public partial class MainWindow : Window
                 : "Тяните дорогу с зажатой ЛКМ вдоль одной из диагоналей сетки. Между параллельными улицами нужны два пустых ряда. Жёлтые клетки — места для зданий.";
             return;
         }
+        if (_activeTool is "Парк" or "Велодорожка" or "Озеленение" or "Пруд" or "Ель" or "Лиственное дерево" or "Тополь")
+        {
+            if (_activeTool == "Велодорожка")
+            {
+                renderer?.SetMapLineTool(PlaceBicyclePath);
+                viewModel.Status = "Зажмите левую кнопку мыши и протяните линию для велодорожки.";
+            }
+            else
+            {
+                renderer?.SetMapTool(PlaceNatureObject, groundPlacement: true);
+                viewModel.Status = $"Выберите клетку карты для размещения: {_activeTool}.";
+            }
+
+            return;
+        }
         if (_activeTool is not ("POP_Demo" or "POP_Bus"))
             viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
+    }
+
+    private void PlaceNatureObject(RoadCell cell)
+    {
+        if (!viewModel.EnsureReady("Размещение объекта природы"))
+            return;
+
+        if (viewModel.World == null || _activeTool == null)
+            return;
+
+        try
+        {
+            var service = new NaturePlacementService(viewModel.World);
+
+            switch (_activeTool)
+            {
+                case "Парк":
+                    service.PlacePark(cell.X, cell.Y, 1, 1);
+                    break;
+
+                case "Озеленение":
+                    service.PlaceGreenery(cell.X, cell.Y, 1, 1);
+                    break;
+
+                case "Пруд":
+                    service.PlacePond(cell.X, cell.Y, 1, 1, 1.5);
+                    break;
+
+                case "Ель":
+                    service.PlaceTree(cell.X, cell.Y, TreeModelType.Spruce);
+                    break;
+
+                case "Лиственное дерево":
+                    service.PlaceTree(cell.X, cell.Y, TreeModelType.Deciduous);
+                    break;
+
+                case "Тополь":
+                    service.PlaceTree(cell.X, cell.Y, TreeModelType.Poplar);
+                    break;
+            }
+
+            renderer?.RefreshNatureObjects();
+
+            viewModel.Status = $"Объект «{_activeTool}» успешно размещён.";
+        }
+        catch (Exception ex)
+        {
+            viewModel.ReportFailure("Размещение объекта природы", ex.Message);
+        }
+    }
+
+    private void PlaceBicyclePath(RoadCell start, RoadCell end)
+    {
+        if (!viewModel.EnsureReady("Размещение велодорожки"))
+            return;
+
+        if (viewModel.World == null)
+            return;
+
+        try
+        {
+            var service = new NaturePlacementService(viewModel.World);
+
+            int dx = Math.Abs(end.X - start.X);
+            int dy = Math.Abs(end.Y - start.Y);
+
+            bool horizontal = dx >= dy;
+
+            int x = horizontal ? Math.Min(start.X, end.X) : start.X;
+            int y = horizontal ? start.Y : Math.Min(start.Y, end.Y);
+
+            int length = horizontal ? dx + 1 : dy + 1;
+
+            service.PlaceBicyclePath(x, y, length, 1, horizontal);
+
+            renderer?.RefreshNatureObjects();
+
+            viewModel.Status = "Велодорожка успешно размещена.";
+        }
+        catch (Exception ex)
+        {
+            viewModel.ReportFailure("Размещение велодорожки", ex.Message);
+        }
     }
 
     private HousingCardWindow? housingCard;
@@ -679,7 +777,7 @@ public partial class MainWindow : Window
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
-        "Nature" => new[] { "Парк", "Велодорожка", "Озеленение", "Пруд" },
+        "Nature" => new[] { "Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },

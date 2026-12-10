@@ -247,6 +247,19 @@ public sealed partial class TerrainMeshScene
             b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
         return b.Finish();
     }
+    public void RefreshNatureObjects()
+    {
+        if (Field == null || visible.Count == 0)
+            return;
+
+        foreach (var patch in visible)
+        {
+            var cached = decorations.GetOrCreateValue(patch);
+            cached.Nature = null;
+        }
+
+        RebuildNature();
+    }
     public void RefreshCity(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
     {
         if (Field == null || visible.Count == 0) return;
@@ -364,6 +377,184 @@ public sealed partial class TerrainMeshScene
             }
             group.Children.Add(cached.Nature);
         }
+        var placedObjects = new MeshPrimitives();
+
+
+        // Парки
+        foreach (var park in world.Parks)
+        {
+            Drape(
+                placedObjects,
+                park.X,
+                park.Y,
+                park.X + park.Width,
+                park.Y + park.Height,
+                Color.FromRgb(91, 145, 75),
+                0.025);
+        }
+
+        // Велодорожки
+        foreach (var path in world.BicyclePaths)
+        {
+            double roadWidth = 0.25;
+
+            double x1 = path.X;
+            double y1 = path.Y;
+            double x2 = path.X + path.Width;
+            double y2 = path.Y + path.Height;
+
+            if (path.IsHorizontal)
+            {
+                double centerY = path.Y + path.Height / 2.0;
+                y1 = centerY - roadWidth / 2.0;
+                y2 = centerY + roadWidth / 2.0;
+            }
+            else
+            {
+                double centerX = path.X + path.Width / 2.0;
+                x1 = centerX - roadWidth / 2.0;
+                x2 = centerX + roadWidth / 2.0;
+            }
+
+            // Основное покрытие
+            Drape(
+                placedObjects,
+                x1, y1, x2, y2,
+                Color.FromRgb(220, 75, 45),
+                0.035);
+
+            // Пунктирная разметка
+            double dashLength = 0.25;
+            double dashGap = 0.20;
+            double lineWidth = 0.025;
+
+            if (path.IsHorizontal)
+            {
+                double centerY = path.Y + path.Height / 2.0;
+
+                for (double x = path.X + 0.1;
+                     x < path.X + path.Width - 0.05;
+                     x += dashLength + dashGap)
+                {
+                    double endX = Math.Min(x + dashLength, path.X + path.Width - 0.05);
+
+                    Drape(
+                        placedObjects,
+                        x,
+                        centerY - lineWidth / 2,
+                        endX,
+                        centerY + lineWidth / 2,
+                        Color.FromRgb(255, 240, 220),
+                        0.045);
+                }
+            }
+            else
+            {
+                double centerX = path.X + path.Width / 2.0;
+
+                for (double y = path.Y + 0.1;
+                     y < path.Y + path.Height - 0.05;
+                     y += dashLength + dashGap)
+                {
+                    double endY = Math.Min(y + dashLength, path.Y + path.Height - 0.05);
+
+                    Drape(
+                        placedObjects,
+                        centerX - lineWidth / 2,
+                        y,
+                        centerX + lineWidth / 2,
+                        endY,
+                        Color.FromRgb(255, 240, 220),
+                        0.045);
+                }
+            }
+        }
+
+        // Озеленение
+        foreach (var greenery in world.GreeneryAreas)
+        {
+            Drape(
+                placedObjects,
+                greenery.X,
+                greenery.Y,
+                greenery.X + greenery.Width,
+                greenery.Y + greenery.Height,
+                Color.FromRgb(65, 165, 95),
+                0.035);
+        }
+
+        // Пруды
+        foreach (var pond in world.Ponds)
+        {
+            Drape(
+                placedObjects,
+                pond.X,
+                pond.Y,
+                pond.X + pond.Width,
+                pond.Y + pond.Height,
+                Color.FromRgb(65, 155, 205),
+                0.04);
+        }
+
+        // Посаженные пользователем деревья
+        foreach (var tree in world.PlacedTrees)
+        {
+            double px = tree.X + 0.5;
+            double pz = tree.Y + 0.5;
+            double h = SurfaceHeight(px, pz);
+
+            // Ствол
+            double trunkHeight = 0.35;
+            double trunkWidth = 0.035;
+
+            placedObjects.Box(
+                px - trunkWidth,
+                pz - trunkWidth,
+                px + trunkWidth,
+                pz + trunkWidth,
+                h,
+                h + trunkHeight,
+                Color.FromRgb(116, 85, 55),
+                Color.FromRgb(116, 85, 55));
+
+            switch (tree.Type)
+            {
+                case TreeModelType.Spruce:
+                    // Ель — коническая крона
+                    placedObjects.Cone(
+                        px, pz,
+                        h + trunkHeight,
+                        0.25,
+                        0.65,
+                        Color.FromRgb(55, 115, 75),
+                        8);
+                    break;
+
+                case TreeModelType.Deciduous:
+                    // Лиственное дерево — широкая крона
+                    placedObjects.Cone(
+                        px, pz,
+                        h + trunkHeight,
+                        0.32,
+                        0.45,
+                        Color.FromRgb(75, 145, 75),
+                        12);
+                    break;
+
+                case TreeModelType.Poplar:
+                    // Тополь — высокая узкая крона
+                    placedObjects.Cone(
+                        px, pz,
+                        h + trunkHeight,
+                        0.14,
+                        0.85,
+                        Color.FromRgb(65, 125, 80),
+                        8);
+                    break;
+            }
+        }
+
+        group.Children.Add(placedObjects.Finish());
         group.Freeze(); natureVisual.Content = group;
     }
     private void RebuildOverlay()

@@ -168,4 +168,52 @@ public class NaturePlacementService
                x < obj.X + obj.Width &&
                y < obj.Y + obj.Height;
     }
+
+    public PlacedTree PlaceTree(int x, int y, TreeModelType type)
+    {
+        if (x < 0 || y < 0)
+            throw new InvalidOperationException("Нельзя размещать дерево за границами карты.");
+
+        int columns = world.TotalCellWidth / ConstructionGrid.CellSize;
+        int rows = world.TotalCellHeight / ConstructionGrid.CellSize;
+
+        if (x >= columns || y >= rows)
+            throw new InvalidOperationException("Нельзя размещать дерево за границами карты.");
+
+        var cell = new RoadCell(x, y);
+
+        var terrainService = new RoadConstructionService(world);
+
+        if (terrainService.CheckTerrain(cell) != null)
+            throw new InvalidOperationException("На этом участке нельзя посадить дерево.");
+
+        if (world.RoadNetwork.Roads.ContainsKey(cell))
+            throw new InvalidOperationException("На дороге нельзя посадить дерево.");
+
+        if (world.City.Buildings.Any(b => b.Cell == cell))
+            throw new InvalidOperationException("На здании нельзя посадить дерево.");
+
+        foreach (var path in world.BicyclePaths)
+            if (ContainsCell(path, x, y))
+                throw new InvalidOperationException("На велодорожке нельзя посадить дерево.");
+
+        foreach (var pond in world.Ponds)
+            if (ContainsCell(pond, x, y))
+                throw new InvalidOperationException("В пруду нельзя посадить дерево.");
+
+        foreach (var tree in world.PlacedTrees)
+            if (tree.X == x && tree.Y == y)
+                throw new InvalidOperationException("На этой клетке уже растёт дерево.");
+
+        var placedTree = new PlacedTree
+        {
+            X = x,
+            Y = y,
+            Type = type
+        };
+
+        world.PlacedTrees.Add(placedTree);
+
+        return placedTree;
+    }
 }
