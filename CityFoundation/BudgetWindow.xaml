@@ -1,0 +1,106 @@
+﻿<Window x:Class="CityFoundation.BudgetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Городской бюджет"
+        Height="620"
+        Width="900"
+        MinHeight="500"
+        MinWidth="700"
+        WindowStartupLocation="CenterOwner"
+        Background="#F1F3F6">
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="Городской бюджет"
+                   FontSize="26"
+                   FontWeight="Bold"
+                   Margin="0,0,0,20"/>
+
+        <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,20">
+
+            <Border Background="White" CornerRadius="8" Padding="12" Margin="4">
+                <StackPanel>
+                    <TextBlock Text="Баланс" Foreground="Gray"/>
+                    <TextBlock x:Name="BalanceText"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               Text="0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="8" Padding="12" Margin="4">
+                <StackPanel>
+                    <TextBlock Text="Доходы" Foreground="Gray"/>
+                    <TextBlock x:Name="IncomeText"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               Text="0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="8" Padding="12" Margin="4">
+                <StackPanel>
+                    <TextBlock Text="Расходы" Foreground="Gray"/>
+                    <TextBlock x:Name="ExpensesText"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               Text="0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="White" CornerRadius="8" Padding="12" Margin="4">
+                <StackPanel>
+                    <TextBlock Text="Результат" Foreground="Gray"/>
+                    <TextBlock x:Name="ResultText"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               Text="0"/>
+                </StackPanel>
+            </Border>
+
+        </UniformGrid>
+
+        <GroupBox Grid.Row="2" Header="История финансовых операций" Padding="10">
+            <DataGrid x:Name="TransactionsGrid"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      CanUserAddRows="False"
+                      SelectionMode="Single">
+
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Дата"
+                                        Binding="{Binding Date, StringFormat=dd.MM.yyyy}"
+                                        Width="120"/>
+
+                    <DataGridTextColumn Header="Описание"
+                                        Binding="{Binding Description}"
+                                        Width="*"/>
+
+                    <DataGridTextColumn Header="Тип операции"
+                                        Binding="{Binding Type}"
+                                        Width="140"/>
+
+                    <DataGridTextColumn Header="Сумма"
+                                        Binding="{Binding Amount, StringFormat=N2}"
+                                        Width="130"/>
+                </DataGrid.Columns>
+
+            </DataGrid>
+        </GroupBox>
+
+        <Button Grid.Row="3"
+                Content="Закрыть"
+                Width="120"
+                Height="35"
+                HorizontalAlignment="Right"
+                Margin="0,15,0,0"
+                Click="Close_Click"/>
+
+    </Grid>
+</Window>

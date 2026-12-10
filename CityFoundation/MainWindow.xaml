@@ -249,32 +249,99 @@
                 <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
             </Border>
 
+
             <!-- РЕСУРСЫ -->
             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,50,15,0">
-                <Border Background="{StaticResource HudPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="15,10" Margin="0,0,0,10" Width="180">
+
+                <!-- БАЛАНС ГОРОДА -->
+                <Border Background="{StaticResource HudPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="15,10"
+            Margin="0,0,0,10"
+            Width="180">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" Opacity="0.4" BlurRadius="12" ShadowDepth="3"/>
+                        <DropShadowEffect Color="Black" Opacity="0.4"
+                              BlurRadius="12" ShadowDepth="3"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="ЗДАНИЯ" Foreground="{StaticResource TextMutedBrush}" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBlock Text="{Binding BuildingCount}" Foreground="{StaticResource TextPrimaryBrush}" FontSize="22" FontWeight="Bold"/>
+                        <TextBlock Text="БАЛАНС ГОРОДА"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding BalanceText}"
+                       Foreground="#22C55E"
+                       FontSize="22"
+                       FontWeight="Bold"/>
                     </StackPanel>
                 </Border>
 
-                <Border Background="{StaticResource HudPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="15,10" Width="180">
+                <!-- ЗДАНИЯ -->
+                <Border Background="{StaticResource HudPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="15,10"
+            Margin="0,0,0,10"
+            Width="180">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" Opacity="0.4" BlurRadius="12" ShadowDepth="3"/>
+                        <DropShadowEffect Color="Black" Opacity="0.4"
+                              BlurRadius="12" ShadowDepth="3"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="НАСЕЛЕНИЕ" Foreground="{StaticResource TextMutedBrush}" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBlock x:Name="PopulationText" Text="{Binding PopulationCount}" Foreground="{StaticResource TextPrimaryBrush}" FontSize="22" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding EmploymentSummary}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,7,0,0"/>
-                        <TextBlock Text="{Binding EducationSummary}" Foreground="{StaticResource TextPrimaryBrush}"/>
-                        <TextBlock Text="{Binding DemographySummary}" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,7,0,0"/>
-                        <TextBlock Text="{Binding TrafficSummary}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,7,0,0"/>
+                        <TextBlock Text="ЗДАНИЯ"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding BuildingCount}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       FontSize="22"
+                       FontWeight="Bold"/>
                     </StackPanel>
                 </Border>
+
+                <!-- НАСЕЛЕНИЕ -->
+                <Border Background="{StaticResource HudPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="15,10"
+            Width="180">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" Opacity="0.4"
+                              BlurRadius="12" ShadowDepth="3"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <TextBlock Text="НАСЕЛЕНИЕ"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Margin="0,0,0,4"/>
+                        <TextBlock x:Name="PopulationText"
+                       Text="{Binding PopulationCount}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       FontSize="22"
+                       FontWeight="Bold"/>
+                        <TextBlock Text="{Binding EmploymentSummary}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       Margin="0,7,0,0"/>
+                        <TextBlock Text="{Binding EducationSummary}"
+                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding DemographySummary}"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,7,0,0"/>
+                        <TextBlock Text="{Binding TrafficSummary}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       Margin="0,7,0,0"/>
+                    </StackPanel>
+                </Border>
+
             </StackPanel>
+
 
             <!-- НИЖНЯЯ КОНСОЛЬ -->
             <StackPanel x:Name="GameToolbar" SizeChanged="ToolbarSizeChanged" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,15">

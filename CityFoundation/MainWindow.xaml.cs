@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private bool isInitializing;
     private string? _activeCategory;
     private string? _activeTool;
+    private BudgetWindow? budgetWindow;
 
 
 
@@ -104,7 +105,14 @@ public partial class MainWindow : Window
         renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
         await RunOperationAsync("Подготовка мира...", async () =>
         {
-            if (initialWorld != null) viewModel.Attach(initialWorld);
+            if (initialWorld != null)
+            {
+                viewModel.Attach(initialWorld);
+            }
+            else if (File.Exists(SavePaths.Automatic))
+            {
+                await viewModel.LoadAsync(SavePaths.Automatic);
+            }
             else
             {
                 await viewModel.CreateAsync();
@@ -282,7 +290,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -344,6 +352,16 @@ public partial class MainWindow : Window
         _activeTool = btn.Tag?.ToString();
 
         renderer?.ClearPaintBrush();   // сброс прошлого инструмента
+        if (_activeTool == "Бюджет")
+        {
+            OpenBudget();
+            return;
+        }
+        if (_activeTool == "Налоги")
+        {
+            OpenTaxes();
+            return;
+        }
         if (_activeTool == "HOME_List") { OpenHousingBrowser(); return; }
         if (_activeTool == "POP_Personnel") { OpenPersonnel(); return; }
         if (_activeTool == "TEXTILE_List") { OpenTextileList(); return; }
@@ -783,5 +801,50 @@ public partial class MainWindow : Window
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
         _ => Array.Empty<string>()
     };
+
+    private void OpenBudget()
+    {
+        if (!viewModel.EnsureReady("Открытие бюджета"))
+            return;
+
+        if (budgetWindow == null)
+        {
+            budgetWindow = new BudgetWindow(this, viewModel.World!);
+
+            budgetWindow.Closed += (_, _) =>
+            {
+                budgetWindow = null;
+            };
+
+            budgetWindow.Show();
+        }
+        else
+        {
+            budgetWindow.Activate();
+        }
+    }
+    private TaxesWindow? taxesWindow;
+
+    private void OpenTaxes()
+    {
+        if (!viewModel.EnsureReady("Открытие налогов"))
+            return;
+
+        if (taxesWindow == null)
+        {
+            taxesWindow = new TaxesWindow(this, viewModel.World!);
+
+            taxesWindow.Closed += (_, _) =>
+            {
+                taxesWindow = null;
+            };
+
+            taxesWindow.Show();
+        }
+        else
+        {
+            taxesWindow.Activate();
+        }
+    }
 
 }

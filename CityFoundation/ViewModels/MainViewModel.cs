@@ -134,6 +134,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public Guid? SelectedResidentId => SelectedResident?.Id;
     public int PopulationCount => World?.City.Residents.Count(r => r.IsAlive) ?? 0;
     public int BuildingCount => World?.City.Buildings.Count ?? 0;
+
+    public string BalanceText =>
+        World == null ? "0 ₽" : $"{World.City.Finance.Balance:N0} ₽";
     public string EmploymentSummary => $"Работают: {World?.City.Residents.Count(r => r.IsAlive && r.Employment != null) ?? 0}";
     public string EducationSummary => $"Учатся: {World?.City.Residents.Count(r => r.IsAlive && r.Education.SchoolId != null) ?? 0}";
     public string DemographySummary => $"Родилось: {World?.City.Births ?? 0} · умерло: {World?.City.Deaths ?? 0}";
@@ -310,7 +313,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             foreach (var person in World.City.Residents.Where(p => !known.Contains(p.Id))) Residents.Add(new(person));
         }
         foreach (var row in Residents) row.Refresh(World);
-        NotifyChanged(nameof(PopulationCount), PopulationCount); NotifyChanged(nameof(BuildingCount), BuildingCount);
+        NotifyChanged(nameof(PopulationCount), PopulationCount);
+        NotifyChanged(nameof(BuildingCount), BuildingCount);
+        NotifyChanged(nameof(BalanceText), BalanceText);
         NotifyChanged(nameof(EmploymentSummary), EmploymentSummary); NotifyChanged(nameof(EducationSummary), EducationSummary);
         NotifyChanged(nameof(DemographySummary), DemographySummary); NotifyChanged(nameof(TrafficSummary), TrafficSummary);
         NotifyChanged(nameof(EventsText), EventsText); NotifyChanged(nameof(SelectedResidentInfo), SelectedResidentInfo);

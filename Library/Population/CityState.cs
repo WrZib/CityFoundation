@@ -6,6 +6,7 @@ using Library.Textile;
 using Library.Industry;
 using Library.Transport;
 using System.Text.Json.Serialization;
+using Library.Finance;
 
 namespace Library.Population;
 
@@ -139,6 +140,7 @@ public sealed class CityState
     public int Deaths { get; set; }
     public long Revision { get; set; }
     public List<CityEvent> Events { get; set; } = new();
+    public FinanceState Finance { get; set; } = new();
 
     public uint NextRandom()
     {
