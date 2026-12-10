@@ -34,6 +34,7 @@ public class WorldMapRenderer : IDisposable
     private RoadMapLayer? roadLayer;
     private CityMapLayer? cityLayer;
     private NatureMapLayer? natureLayer;
+    private NatureObjectsMapLayer? natureObjectsLayer;
     private TerrainMeshScene? meshScene;
     public bool UseTerrainMesh { get; private set; }
     public TerrainMeshScene? MeshScene => meshScene;
@@ -318,6 +319,7 @@ public class WorldMapRenderer : IDisposable
 
 
             natureLayer = null;
+            natureObjectsLayer = null;
             cityLayer = null;
 
             content.Width = world.TotalCellWidth * CellPixelSize;
@@ -330,6 +332,16 @@ public class WorldMapRenderer : IDisposable
 
             natureLayer = new NatureMapLayer(world, CellPixelSize) { Width = content.Width, Height = content.Height, IsHitTestVisible = false };
             Panel.SetZIndex(natureLayer, 25); content.Children.Add(natureLayer);
+            natureObjectsLayer = new NatureObjectsMapLayer(world, ConstructionGrid.CellSize * CellPixelSize)
+            {
+                Width = content.Width,
+                Height = content.Height,
+                IsHitTestVisible = false
+            };
+
+            Panel.SetZIndex(natureObjectsLayer, 30);
+            content.Children.Add(natureObjectsLayer);
+
             UpdateLod();
             RedrawRoads();
             cityLayer = new CityMapLayer(world, ConstructionGrid.CellSize * CellPixelSize)

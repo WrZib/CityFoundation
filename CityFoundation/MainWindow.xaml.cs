@@ -282,7 +282,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -679,7 +679,7 @@ public partial class MainWindow : Window
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
-        "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
+        "Nature" => new[] { "Парк", "Велодорожка", "Озеленение", "Пруд" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },

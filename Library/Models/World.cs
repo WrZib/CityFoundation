@@ -18,6 +18,13 @@ public class World
 
     public List<ResourceDeposit> ResourceDeposits { get; set; } = new();
     public List<WaterBody> WaterBodies { get; set; } = new();
+    public List<Park> Parks { get; set; } = new();
+
+    public List<BicyclePath> BicyclePaths { get; set; } = new();
+
+    public List<Greenery> GreeneryAreas { get; set; } = new();
+
+    public List<Pond> Ponds { get; set; } = new();
 
     public List<Road> Roads { get; set; } = new();
 
