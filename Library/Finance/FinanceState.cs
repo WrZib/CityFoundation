@@ -26,9 +26,6 @@ public sealed class FinanceState
     // День последнего начисления налогов.
     public DateTime LastTaxDate { get; set; } = DateTime.MinValue;
 
-    // Ежемесячные расходы на содержание города.
-    public decimal InfrastructureMonthlyCost { get; set; } = 5000m;
-
     // Дата последнего списания расходов.
     public DateTime LastExpenseDate { get; set; } = DateTime.MinValue;
 

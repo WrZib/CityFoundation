@@ -1,4 +1,4 @@
-﻿
+﻿using Library.Population;
 using Library.Models;
 using Library.Simulation;
 
@@ -10,6 +10,41 @@ namespace Library.Finance;
 public sealed class FinanceSystem : ISimulationSystem
 {
     private readonly FinanceService financeService = new();
+    private static decimal CalculateInfrastructureExpenses(World world)
+    {
+        decimal total = 0;
+
+        // Содержание зданий.
+        foreach (var building in world.City.Buildings)
+        {
+            total += building.Kind switch
+            {
+                BuildingKind.Home => 100m,
+                BuildingKind.Workplace => 200m,
+                BuildingKind.School => 500m,
+                BuildingKind.College => 700m,
+                BuildingKind.University => 1000m,
+                BuildingKind.BusStop => 100m,
+                BuildingKind.TransitControlCenter => 1000m,
+                BuildingKind.Airport => 5000m,
+                BuildingKind.Seaport => 3000m,
+                _ => 0m
+            };
+        }
+
+        // Содержание дорог.
+        total += world.Roads.Count * 10m;
+
+        // Содержание парков.
+        total += world.Parks.Count * 200m;
+
+        // Содержание велодорожек.
+        foreach (var path in world.BicyclePaths)
+        {
+            total += path.LengthCells * path.WidthCells * 5m;
+        }
+        return total;
+    }
 
     public void Update(World world, TimeSpan gameTimeStep)
     {
@@ -32,11 +67,6 @@ public sealed class FinanceSystem : ISimulationSystem
 
         if (finance.LastExpenseDate == DateTime.MinValue)
             finance.LastExpenseDate = previousDate;
-
-        DateTime monthDate = new DateTime(
-            previousDate.Year,
-            previousDate.Month,
-            1).AddMonths(1);
 
         // Начисляем налоги каждые 3 игровых дня.
         while (finance.LastTaxDate.AddDays(3) <= currentDate)
@@ -63,55 +93,23 @@ public sealed class FinanceSystem : ISimulationSystem
             finance.LastTaxDate = taxDate;
         }
 
-        // Обрабатываем каждый наступивший месяц.
-        while (monthDate <= currentDate)
+        // Списываем расходы каждые 3 игровых дня.
+        while (finance.LastExpenseDate.AddDays(3) <= currentDate)
         {
-            DateTime previousMonth = monthDate.AddMonths(-1);
+            DateTime expenseDate = finance.LastExpenseDate.AddDays(3);
 
-            // Формируем отчёт за завершившийся месяц.
-            bool periodExists = finance.Periods.Any(period =>
-                period.Date.Year == previousMonth.Year &&
-                period.Date.Month == previousMonth.Month);
+            decimal expenses = CalculateInfrastructureExpenses(world);
 
-            if (!periodExists)
+            if (expenses > 0)
             {
-                var monthlyTransactions = finance.Transactions
-                    .Where(transaction =>
-                        transaction.Date.Year == previousMonth.Year &&
-                        transaction.Date.Month == previousMonth.Month);
-
-                finance.Periods.Add(new FinancePeriod
-                {
-                    Date = previousMonth,
-                    Income = monthlyTransactions
-                        .Where(transaction =>
-                            transaction.Type == TransactionType.Income)
-                        .Sum(transaction => transaction.Amount),
-
-                    Expenses = monthlyTransactions
-                        .Where(transaction =>
-                            transaction.Type == TransactionType.Expense)
-                        .Sum(transaction => transaction.Amount)
-                });
+                financeService.AddExpense(
+                    finance,
+                    expenses,
+                    "Содержание городской инфраструктуры",
+                    expenseDate);
             }
 
-            // Списываем расходы за новый месяц.
-            if (finance.LastExpenseDate.Year != monthDate.Year ||
-                finance.LastExpenseDate.Month != monthDate.Month)
-            {
-                if (finance.InfrastructureMonthlyCost > 0)
-                {
-                    financeService.AddExpense(
-                        finance,
-                        finance.InfrastructureMonthlyCost,
-                        "Содержание городской инфраструктуры",
-                        monthDate);
-                }
-
-                finance.LastExpenseDate = monthDate;
-            }
-
-            monthDate = monthDate.AddMonths(1);
+            finance.LastExpenseDate = expenseDate;
         }
 
         finance.LastProcessedDate = currentDate;
