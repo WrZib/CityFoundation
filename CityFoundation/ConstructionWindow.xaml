@@ -1,0 +1,74 @@
+<Window x:Class="CityFoundation.ConstructionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Строительная промышленность" Width="980" Height="700" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Строительная промышленность" Style="{StaticResource ModuleTitle}"/>
+            <TextBlock x:Name="SummaryText" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <WrapPanel Grid.Row="1" Margin="0,10,0,4">
+            <Button Content="Цементный завод" Click="BuildCement_Click"/>
+            <Button Content="Бетонный завод" Click="BuildConcrete_Click"/>
+            <Button Content="Кирпичный завод" Click="BuildBrick_Click"/>
+            <Button Content="Строительная организация" Click="BuildCompany_Click"/>
+        </WrapPanel>
+
+        <TextBlock x:Name="MaterialsText" Grid.Row="2" Foreground="{StaticResource ModuleText}"
+                   TextWrapping="Wrap" Margin="0,4,0,8"/>
+
+        <DataGrid x:Name="FacilitiesGrid" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True"
+                  SelectionMode="Single" CanUserAddRows="False"
+                  MouseDoubleClick="FacilitiesGrid_MouseDoubleClick">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Предприятие" Binding="{Binding Building}" Width="1.6*"/>
+                <DataGridTextColumn Header="Тип" Binding="{Binding Type}" Width="1.3*"/>
+                <DataGridTextColumn Header="Сотрудники" Binding="{Binding Workers}" Width="*"/>
+                <DataGridTextColumn Header="Выпущено" Binding="{Binding Produced}" Width="*"/>
+                <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <WrapPanel Grid.Row="4" Margin="0,10,0,4">
+            <Button Content="Жилой проект (бетон 8, кирпич 12)" Click="CreateResidential_Click"/>
+            <Button Content="Инфраструктурный проект (цемент 10, бетон 10)" Click="CreateInfrastructure_Click"/>
+            <Button Content="Отменить выбранный проект" Click="CancelProject_Click"/>
+        </WrapPanel>
+
+        <DataGrid x:Name="ProjectsGrid" Grid.Row="5" AutoGenerateColumns="False" IsReadOnly="True"
+                  SelectionMode="Single" CanUserAddRows="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Проект" Binding="{Binding Name}" Width="1.3*"/>
+                <DataGridTextColumn Header="Тип" Binding="{Binding Type}" Width="1.2*"/>
+                <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="*"/>
+                <DataGridTextColumn Header="Работы" Binding="{Binding Progress}" Width="*"/>
+                <DataGridTextColumn Header="Материалы" Binding="{Binding Materials}" Width="1.5*"/>
+                <DataGridTextColumn Header="Доход" Binding="{Binding Reward}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Grid.Row="6" Margin="0,8,0,0">
+            <TextBlock x:Name="MessageText" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"/>
+            <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="Обновить" Click="Refresh_Click"/>
+                <Button Content="Открыть карточку предприятия" Click="Focus_Click"/>
+                <Button Content="Закрыть" Click="Close_Click"/>
+            </WrapPanel>
+        </StackPanel>
+    </Grid>
+</Window>

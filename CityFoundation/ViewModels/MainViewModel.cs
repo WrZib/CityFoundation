@@ -1,4 +1,5 @@
 using Library.Commerce;
+using Library.ConstructionIndustry;
 using Library.FireService;
 using Library.Generation;
 using Library.Industry;
@@ -244,6 +245,38 @@ public sealed class MainViewModel : INotifyPropertyChanged
     //закупает товар на склад коммерческой точки
     public void RestockCommerce(Guid buildingId) => RunCityAction("Закупка товара", () =>
         new CommerceService().Restock(World!, buildingId));
+
+    //строит предприятие строительной промышленности и возвращает id здания
+    public Guid? PlaceConstructionFacility(RoadCell cell, ConstructionFacilityType type)
+    {
+        Guid? buildingId = null;
+        RunCityAction("Строительство предприятия стройиндустрии", () =>
+        {
+            var facility = new ConstructionIndustryService().Place(World!, cell, type);
+            buildingId = facility.BuildingId;
+            var building = CityBuildingService.Find(World!, facility.BuildingId);
+            Status = $"Построено: {building?.Name}.";
+        });
+        return buildingId;
+    }
+
+    //включает или останавливает предприятие строительной промышленности
+    public void SetConstructionFacilityEnabled(Guid buildingId, bool enabled) => RunCityAction("Управление стройиндустрией", () =>
+        new ConstructionIndustryService().SetEnabled(World!, buildingId, enabled));
+
+    //создаёт новый строительный проект
+    public void CreateConstructionProject(ConstructionProjectType type) => RunCityAction("Новый строительный проект", () =>
+    {
+        var project = new ConstructionIndustryService().CreateProject(World!, type);
+        Status = $"Начат проект «{project.Name}».";
+    });
+
+    //отменяет выбранный строительный проект
+    public void CancelConstructionProject(Guid projectId) => RunCityAction("Отмена строительного проекта", () =>
+    {
+        new ConstructionIndustryService().CancelProject(World!, projectId);
+        Status = "Строительный проект отменён.";
+    });
 
     public void PlaceMedicalClinic(RoadCell cell) => RunCityAction("Поликлиника", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.Clinic); Status = "Поликлиника построена."; });
     public void PlaceMedicalHospital(RoadCell cell) => RunCityAction("Городская больница", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.Hospital); Status = "Городская больница построена."; });

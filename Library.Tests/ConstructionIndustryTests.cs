@@ -1,6 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using CityFoundation;
+using CityFoundation.ViewModels;
 using Library.ConstructionIndustry;
 using Library.Finance;
 using Library.Integration;
@@ -232,6 +240,64 @@ public class ConstructionIndustryTests
             Assert.Equal(state.History.Count, restoredState.History.Count);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public void ConstructionWindows_ShowFacilityAndProjectData()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var world = CreateWorld();
+                var service = new ConstructionIndustryService();
+                var cement = service.Place(world, new RoadCell(12, 11), ConstructionFacilityType.CementPlant);
+                service.Place(world, new RoadCell(14, 11), ConstructionFacilityType.ConstructionCompany);
+                var state = world.City.ConstructionIndustry;
+                state.Materials[BuildingMaterialType.Concrete] = 8;
+                state.Materials[BuildingMaterialType.Brick] = 12;
+                service.CreateProject(world, ConstructionProjectType.ResidentialHouse);
+                var viewModel = new MainViewModel();
+                viewModel.Attach(world);
+
+                var manager = new ConstructionWindow(null!, world, _ => { }, _ => { }, _ => { }, _ => { });
+                var card = new ConstructionFacilityCardWindow(null!, viewModel, cement.BuildingId);
+
+                //размещаем окна, чтобы таблицы и карточка заполнились данными
+                var managerRoot = (FrameworkElement)manager.Content;
+                managerRoot.Measure(new Size(980, 700));
+                managerRoot.Arrange(new Rect(0, 0, 980, 700));
+                managerRoot.UpdateLayout();
+                var cardRoot = (FrameworkElement)card.Content;
+                cardRoot.Measure(new Size(560, 430));
+                cardRoot.Arrange(new Rect(0, 0, 560, 430));
+                cardRoot.UpdateLayout();
+
+                var grids = Visuals<DataGrid>(managerRoot).ToList();
+                Assert.Equal(2, grids.Count);
+                Assert.Equal(2, grids[0].Items.Cast<object>().Count());
+                Assert.Single(grids[1].Items.Cast<object>());
+                Assert.Contains(Visuals<TextBlock>(cardRoot), t => t.Text.StartsWith("Цементный завод"));
+                manager.Close();
+                card.Close();
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Окно стройиндустрии не успело открыться.");
+        if (failure != null) throw new Exception("Ошибка окна стройиндустрии", failure);
+    }
+
+    //обходит визуальное дерево и возвращает элементы нужного типа
+    private static IEnumerable<T> Visuals<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) yield return match;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Visuals<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
     }
 
     [Fact]

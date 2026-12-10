@@ -190,13 +190,23 @@ public sealed partial class TerrainMeshScene
             //цвета стен коммерческих зданий
             kind == BuildingKind.Shop ? Color.FromRgb(234, 220, 190) :
             kind == BuildingKind.Cafe ? Color.FromRgb(214, 192, 158) :
-            kind == BuildingKind.GasStation ? Color.FromRgb(228, 224, 212) : Color.FromRgb(226, 211, 173);
+            kind == BuildingKind.GasStation ? Color.FromRgb(228, 224, 212) :
+            //цвета стен предприятий стройиндустрии
+            kind == BuildingKind.CementPlant ? Color.FromRgb(190, 190, 184) :
+            kind == BuildingKind.ConcretePlant ? Color.FromRgb(176, 182, 188) :
+            kind == BuildingKind.BrickFactory ? Color.FromRgb(176, 108, 86) :
+            kind == BuildingKind.ConstructionCompany ? Color.FromRgb(214, 198, 160) : Color.FromRgb(226, 211, 173);
         var roof = kind == BuildingKind.Home ? variant % 3 == 0 ? Color.FromRgb(141, 94, 77) : variant % 3 == 1 ? Color.FromRgb(108, 132, 121) : Color.FromRgb(165, 113, 83) :
             kind == BuildingKind.MedicalClinic ? Color.FromRgb(110, 150, 170) : kind == BuildingKind.MedicalHospital ? Color.FromRgb(80, 120, 140) :
             //цвета крыш коммерческих зданий
             kind == BuildingKind.Shop ? Color.FromRgb(191, 86, 72) :
             kind == BuildingKind.Cafe ? Color.FromRgb(124, 84, 58) :
-            kind == BuildingKind.GasStation ? Color.FromRgb(196, 74, 66) : Color.FromRgb(113, 129, 137);
+            kind == BuildingKind.GasStation ? Color.FromRgb(196, 74, 66) :
+            //цвета крыш предприятий стройиндустрии
+            kind == BuildingKind.CementPlant ? Color.FromRgb(112, 122, 130) :
+            kind == BuildingKind.ConcretePlant ? Color.FromRgb(94, 108, 120) :
+            kind == BuildingKind.BrickFactory ? Color.FromRgb(104, 82, 72) :
+            kind == BuildingKind.ConstructionCompany ? Color.FromRgb(84, 122, 140) : Color.FromRgb(113, 129, 137);
         double h = kind switch
         {
             BuildingKind.Home => .38 + variant % 2 * .18,
@@ -204,6 +214,10 @@ public sealed partial class TerrainMeshScene
             BuildingKind.Shop => .38,
             BuildingKind.Cafe => .40,
             BuildingKind.GasStation => .14,
+            BuildingKind.CementPlant => .50,
+            BuildingKind.ConcretePlant => .48,
+            BuildingKind.BrickFactory => .46,
+            BuildingKind.ConstructionCompany => .42,
             _ => .67
         };
         if (housing != null)
@@ -299,6 +313,38 @@ public sealed partial class TerrainMeshScene
             b.Box(-.34, -.30, .34, .30, .44, .50, canopy, MeshPrimitives.Shade(canopy, 1.12));
             b.Box(.08, -.04, .18, .06, 0, .18, pump, roof);
             b.Box(.11, -.01, .15, .03, .18, .23, roof, roof);
+        }
+        //цементный завод: корпус и два силоса
+        else if (kind == BuildingKind.CementPlant)
+        {
+            var silo = Color.FromRgb(188, 192, 194);
+            b.Box(-.30, -.30, -.14, -.14, 0, .76, silo, roof);
+            b.Box(-.06, -.30, .10, -.14, 0, .88, silo, roof);
+            b.Cone(-.22, -.22, .76, .09, .08, roof, 8);
+            b.Cone(.02, -.22, .88, .09, .08, roof, 8);
+        }
+        //бетонный завод: высокая башня и бункер
+        else if (kind == BuildingKind.ConcretePlant)
+        {
+            var tower = Color.FromRgb(170, 176, 180);
+            var bunker = Color.FromRgb(206, 194, 162);
+            b.Box(-.28, -.30, -.08, -.10, 0, .78, tower, roof);
+            b.Box(.02, -.28, .26, -.08, 0, .62, bunker, Color.FromRgb(160, 146, 112));
+            b.Box(-.32, -.32, .30, -.26, .78, .82, tower, tower);
+        }
+        //кирпичный завод: корпус и труба
+        else if (kind == BuildingKind.BrickFactory)
+        {
+            b.Box(.18, -.28, .28, -.18, 0, .82, Color.FromRgb(146, 84, 68), Color.FromRgb(96, 76, 68));
+            b.Quad(new(-.22, .24, .342), new(.22, .24, .342), new(.22, .31, .342), new(-.22, .31, .342), Color.FromRgb(206, 148, 118));
+        }
+        //строительная организация: корпус и башенный кран
+        else if (kind == BuildingKind.ConstructionCompany)
+        {
+            var crane = Color.FromRgb(230, 180, 60);
+            b.Box(-.30, -.26, -.24, -.20, 0, .78, crane, crane);
+            b.Box(-.30, -.26, .28, -.22, .74, .78, crane, crane);
+            b.Box(.22, -.24, .26, -.20, .48, .74, crane, crane);
         }
         else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
         {
