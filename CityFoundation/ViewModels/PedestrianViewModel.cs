@@ -38,7 +38,10 @@ public class PedestrianViewModel : INotifyPropertyChanged
         _network = network ?? throw new ArgumentNullException(nameof(network));
         Zones = new ObservableCollection<PedestrianZone>(_network.Zones);
 
-        AddZoneCommand = new RelayCommand(_ => AddZone());
+        AddZoneCommand = new RelayCommand(
+        _ => AddZone(),
+        _ => true
+        );
         RemoveZoneCommand = new RelayCommand(
             _ => RemoveZone(),
             _ => SelectedZone != null

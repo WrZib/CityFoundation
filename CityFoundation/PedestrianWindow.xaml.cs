@@ -1,6 +1,7 @@
 ﻿using System.Windows;
 using CityFoundation.ViewModels;
 using Library.Pedestrian;
+using CityFoundation.ViewModels.Pedestrian;
 
 namespace CityFoundation;
 
