@@ -118,7 +118,9 @@ public static class StylizedArt
         drawing.Freeze(); return drawing;
     }
 
-    public static Drawing Actor(bool person, bool bus, bool blocked, int dx, int dy, double unit, bool aircraft = false, bool ship = false)
+    public static Drawing Actor(bool person, bool bus, bool blocked, int dx, int dy, double unit, bool aircraft = false, bool ship = false,
+        bool fireTruck = false, bool policeCar = false
+        )
     {
         var drawing = new DrawingGroup();
         using (var dc = drawing.Open())
@@ -154,10 +156,14 @@ public static class StylizedArt
             }
             else
             {
-                double half = bus ? .22 : .135, across = bus ? .0525 : .0425;
+                double half = bus ? .22 : fireTruck ? .19 : .135, across = bus ? .0525 : fireTruck ? .05 : .0425;
                 double x = dx != 0 ? half : across, y = dy != 0 ? half : across;
-                Color body = blocked ? Color.FromRgb(202, 107, 86) : bus ? Color.FromRgb(91, 157, 145) : Color.FromRgb(115, 152, 177);
-                Box(dc, -x, -y, x, y, bus ? .13 : .085, body, Shade(body, 1.25));
+                Color body = blocked ? Color.FromRgb(202, 107, 86)
+                    : fireTruck ? Color.FromRgb(210, 46, 42)
+                    : policeCar ? Color.FromRgb(42, 92, 180)
+                    : bus ? Color.FromRgb(91, 157, 145)
+                    : Color.FromRgb(115, 152, 177);
+                Box(dc, -x, -y, x, y, bus ? .13 : fireTruck ? .12 : .085, body, Shade(body, 1.25));
                 double h = bus ? .105 : .065;
                 if (dx != 0)
                     for (double at = -x + .025; at < x - .025; at += .065)

@@ -1,3 +1,4 @@
+using Library.FireService;
 using Library.Finance;
 using Library.Industry;
 using Library.Mining;
@@ -9,6 +10,7 @@ using Library.Healthcare;
 using Library.Education;
 using Library.Industry;
 
+using Library.PoliceService;
 
 namespace Library.Simulation;
 
@@ -32,6 +34,8 @@ public static class CitySimulation
         engine.AddSystem(new HealthcareSystem());
         engine.AddSystem(new EducationSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
+        engine.AddSystem(new FireSimulationSystem());
+        engine.AddSystem(new PoliceSimulationSystem());
         engine.AddSystem(new FinanceSystem());
         engine.AddSystem(new AutoPlantSystem());
         engine.AddSystem(new FactoryWorkshopSystem());

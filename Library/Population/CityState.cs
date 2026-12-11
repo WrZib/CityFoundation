@@ -1,9 +1,11 @@
 using Library.Education;
+using Library.FireService;
 using Library.Healthcare;
+using Library.Industry;
 using Library.Models;
 using Library.Personnel;
+using Library.PoliceService;
 using Library.Textile;
-using Library.Industry;
 using Library.Transport;
 using System.Text.Json.Serialization;
 using Library.Finance;
@@ -123,6 +125,8 @@ public sealed class CityState
     public PersonnelState Personnel { get; set; } = new();
     public TextileState Textile { get; set; } = new();
     public HealthcareState Healthcare { get; set; } = new();
+    public FireServiceState Fire { get; set; } = new();
+    public PoliceServiceState Police { get; set; } = new();
     public EducationState Education { get; set; } = new();
     public IndustryState Industry { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
