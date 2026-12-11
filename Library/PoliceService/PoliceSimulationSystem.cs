@@ -70,7 +70,10 @@ namespace Library.PoliceService
                 if (onScene.Length > 0)
                 {
                     incident.Status = PoliceIncidentStatus.InProgress;
-                    double work = onScene.Sum(u => PoliceCatalog.Vehicle(u.VehicleType).WorkPerMinute);
+                    double work = onScene.Sum(u =>
+                        PoliceCatalog.Vehicle(u.VehicleType).WorkPerMinute *
+                        PoliceFacilityService.StaffEfficiency(world, u.FacilityBuildingId)
+                        );
                     incident.CompletedWork = Math.Min(incident.RequiredWork, incident.CompletedWork + work);
                     changed = true;
                 }

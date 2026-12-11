@@ -70,7 +70,9 @@ namespace Library.FireService
                 if (onScene.Length > 0)
                 {
                     incident.Status = FireIncidentStatus.InProgress;
-                    double work = onScene.Sum(c => FireCatalog.Vehicle(c.VehicleType).WorkPerMinute);
+                    double work = onScene.Sum(c =>
+                        FireCatalog.Vehicle(c.VehicleType).WorkPerMinute *
+                        FireStationService.StaffEfficiency(world, c.StationBuildingId));
                     incident.Progress = Math.Min(incident.RequiredWork, incident.Progress + work);
                     changed = true;
                 }

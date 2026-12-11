@@ -406,6 +406,22 @@ namespace Library.PoliceService
             facility.UnitIds.Add(unit.Id);
             return unit;
         }
+
+        public static double StaffEfficiency(World world, Guid facilityBuildingId)
+        {
+            var facility = Find(world, facilityBuildingId);
+            if (facility is null) return 0.35;
+            var site = world.City.Personnel.Sites.FirstOrDefault(s => s.BuildingId == facilityBuildingId);
+            int seats = site != null
+                ? world.City.Personnel.Positions.Count(p => p.SiteId == site.Id)
+                : facility.StaffCapacity;
+            if (seats <= 0) return 1.0;
+
+            int employed = world.City.Residents.Count(r =>
+                r.IsAlive && r.Employment?.WorkplaceId == facilityBuildingId && r.Employment.StaffPositionId != null);
+            double ratio = Math.Clamp((double)employed / seats, 0.0, 1.0);
+            return 0.35 + 0.65 * ratio;
+        }
     }
 
     public sealed record PoliceFacilitySummary(
@@ -416,7 +432,10 @@ namespace Library.PoliceService
         public string TypeLabel => PoliceCatalog.Facility(Type).Name;
         public string CellLabel => $"{Cell.X},{Cell.Y}";
         public string VehiclesLabel => $"{VehiclesCount}/{VehicleCapacity} (своб. {AvailableUnits})";
-        public string StaffingLabel => $"{Employed}/{Seats}";
+        public int EfficiencyPercent => Seats <= 0
+        ? 100
+        : (int)Math.Round((0.35 + 0.65 * Math.Clamp((double)Employed / Seats, 0.0, 1.0)) * 100.0);
+        public string StaffingLabel => $"{Employed}/{Seats} ({EfficiencyPercent}%)";
         public string InmatesLabel => InmateCapacity > 0 ? $"{InmatesCount}/{InmateCapacity}" : "—";
     }
 }
