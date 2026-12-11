@@ -1,10 +1,10 @@
-﻿using System.IO;
-using System.Text.Json;
-using Library.FireService;
-using Library.Models;
+﻿using Library.FireService;
+using Library.Personnel;
 using Library.Persistence;
 using Library.Population;
 using Library.Transport;
+using System.IO;
+using System.Text.Json;
 using Xunit;
 
 namespace Library.Tests;
@@ -135,5 +135,48 @@ public class FireServiceTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void HiringStaffIncreasesEfficiencyAndExtinguishesFaster()
+    {
+        var unstaffed = new TestCity();
+        unstaffed.World.City.Fire.AutoGenerateIncidents = false;
+        var fireService = new FireStationService();
+        var stationA = fireService.Place(unstaffed.World, new(15, 9), Enum.GetValues<FireStationType>()[0]);
+        var incA = fireService.ReportIncident(unstaffed.World, unstaffed.Home.Id, FireIncidentType.ResidentialFire, FireIncidentSeverity.High);
+
+        var staffed = new TestCity();
+        staffed.World.City.Fire.AutoGenerateIncidents = false;
+        var stationB = fireService.Place(staffed.World, new(15, 9), Enum.GetValues<FireStationType>()[0]);
+        var site = staffed.World.City.Personnel.Sites.Single(s => s.BuildingId == stationB.BuildingId);
+        var seats = staffed.World.City.Personnel.Positions.Where(p => p.SiteId == site.Id).Take(2).ToArray();
+        staffed.Father.Education.Level = EducationLevel.Higher;
+        staffed.Mother.Education.Level = EducationLevel.Higher;
+        new PersonnelService().Hire(staffed.World, staffed.Father.Id, seats[0].Id);
+        if (seats.Length > 1) new PersonnelService().Hire(staffed.World, staffed.Mother.Id, seats[1].Id);
+        var incB = fireService.ReportIncident(staffed.World, staffed.Home.Id, FireIncidentType.ResidentialFire, FireIncidentSeverity.High);
+
+        var engineA = unstaffed.Engine();
+        var engineB = staffed.Engine();
+        var personnelA = new PersonnelService();
+
+        for (int m = 0; m < 15; m++)
+        {
+            foreach (var worker in unstaffed.World.City.Residents
+                .Where(r => r.IsAlive && r.Employment?.WorkplaceId == stationA.BuildingId)
+                .ToArray())
+            {
+                personnelA.Dismiss(unstaffed.World, worker.Id);
+            }
+
+            engineA.AdvanceGameTime(TimeSpan.FromMinutes(1));
+            engineB.AdvanceGameTime(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.True(FireStationService.StaffEfficiency(staffed.World, stationB.BuildingId) >
+                    FireStationService.StaffEfficiency(unstaffed.World, stationA.BuildingId));
+        Assert.True(incB.Progress > incA.Progress,
+            $"staffed={incB.Progress:F2} ({incB.Status}), unstaffed={incA.Progress:F2} ({incA.Status})");
     }
 }

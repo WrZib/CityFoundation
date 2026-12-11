@@ -1,10 +1,11 @@
-﻿using System.IO;
-using System.Text.Json;
-using Library.Models;
+﻿using Library.Models;
 using Library.Persistence;
+using Library.Personnel;
 using Library.PoliceService;
 using Library.Population;
 using Library.Transport;
+using System.IO;
+using System.Text.Json;
 using Xunit;
 
 namespace Library.Tests;
@@ -152,5 +153,46 @@ public class PoliceServiceTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void HiringStaffIncreasesEfficiencyAndResolvesFaster()
+    {
+        var unstaffed = new TestCity();
+        unstaffed.World.City.Police.AutoGenerateIncidents = false;
+        var policeService = new PoliceFacilityService();
+        var depA = policeService.Place(unstaffed.World, new(15, 9), PoliceFacilityType.PoliceDepartment);
+        var incA = policeService.ReportIncident(unstaffed.World, unstaffed.Home.Id, PoliceIncidentType.Theft, PoliceIncidentSeverity.High);
+
+        var staffed = new TestCity();
+        staffed.World.City.Police.AutoGenerateIncidents = false;
+        var depB = policeService.Place(staffed.World, new(15, 9), PoliceFacilityType.PoliceDepartment);
+        var site = staffed.World.City.Personnel.Sites.Single(s => s.BuildingId == depB.BuildingId);
+        var seats = staffed.World.City.Personnel.Positions.Where(p => p.SiteId == site.Id).Take(2).ToArray();
+        new PersonnelService().Hire(staffed.World, staffed.Father.Id, seats[0].Id);
+        new PersonnelService().Hire(staffed.World, staffed.Mother.Id, seats[1].Id);
+        var incB = policeService.ReportIncident(staffed.World, staffed.Home.Id, PoliceIncidentType.Theft, PoliceIncidentSeverity.High);
+
+        var engineA = unstaffed.Engine();
+        var engineB = staffed.Engine();
+        var personnelA = new PersonnelService();
+
+        for (int m = 0; m < 15; m++)
+        {
+            foreach (var worker in unstaffed.World.City.Residents
+                .Where(r => r.IsAlive && r.Employment?.WorkplaceId == depA.BuildingId)
+                .ToArray())
+            {
+                personnelA.Dismiss(unstaffed.World, worker.Id);
+            }
+
+            engineA.AdvanceGameTime(TimeSpan.FromMinutes(1));
+            engineB.AdvanceGameTime(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.True(PoliceFacilityService.StaffEfficiency(staffed.World, depB.BuildingId) >
+                    PoliceFacilityService.StaffEfficiency(unstaffed.World, depA.BuildingId));
+        Assert.True(incB.CompletedWork > incA.CompletedWork,
+            $"staffed={incB.CompletedWork:F2} ({incB.Status}), unstaffed={incA.CompletedWork:F2} ({incA.Status})");
     }
 }
