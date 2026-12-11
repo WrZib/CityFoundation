@@ -12,7 +12,10 @@ namespace Library.Healthcare
     {
         public List<MedicalFacility> Facilities { get; set; } = new List<MedicalFacility>(); //Все учреждения
         public List<AmbulanceCrew> Crews { get; set; } = new List<AmbulanceCrew>(); //Все бригады скорой помощи
+        public List<MedicalCall> Calls { get; set; } = new List<MedicalCall>(); //Все звонки
         public long LastProcessedMinute { get; set; }
+        public DateTime LastDischargeDate { get; set; } = DateTime.MinValue;
+        public int LastIncidentHour { get; set; } = -1; //-1 => проверок еще не было
         [JsonIgnore] public long Revision { get; private set; }
         internal void Touch() => Revision++;
     }
@@ -62,6 +65,7 @@ namespace Library.Healthcare
         public RoadCell Position { get; set; } //Место вызова
         public CallSeverity Severity { get; set; } //Тип звонка
         public DateTime CreatedAt { get; set; }
+        public DateTime? Deadline { get; set; } //Время, до которого должна приехать скорая
         public DateTime? FinishedAt { get; set; }
         public bool Terminal => Status is CallStatus.Delivered or CallStatus.Resolved or CallStatus.Cancelled; //Статус звонка
         public bool NeedsResuscitation => Severity == CallSeverity.Resuscitation;
@@ -106,12 +110,12 @@ namespace Library.Healthcare
     /// <summary>
     /// Статус бригады скорой помощи
     /// </summary>
-    public enum CrewStatus { NotOnCall, OnTheWay, OnCall, CrewReturn, WaitingForBed } //Не на вызове, в пути, на вызове, возвращение, ожидание койки (для Resuscitation при нехватке мест)
+    public enum CrewStatus { NotOnCall, OnTheWay, OnCall, CrewReturn, Transporting, WaitingForBed } //Не на вызове, в пути, на вызове, возвращение, доставка больного, ожидание койки (для Resuscitation при нехватке мест)
 
     /// <summary>
     /// Статус вызова
     /// </summary>
-    public enum CallStatus { Pending, Assigned, OnHome, Resolved, Transporting, Delivered, Cancelled } //Ожидание ответа, принят, скорая на месте, попмогли на дому, едет, доставлен, отклонён
+    public enum CallStatus { Pending, Assigned, OnTheWay, OnHome, Resolved, Transporting, Delivered, Cancelled } //Ожидание ответа, принят, в пути, скорая на месте, попмогли на дому, едет, доставлен, отклонён
 
     /// <summary>
     /// Типы вызовов

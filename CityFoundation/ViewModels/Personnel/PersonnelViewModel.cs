@@ -318,7 +318,7 @@ public sealed class PersonnelViewModel : ModuleViewModel
     {
         JobRole.Director => "Директор", JobRole.WorkshopLead => "Руководитель цеха", JobRole.Technologist => "Технолог",
         JobRole.Spinner => "Оператор прядильного станка", JobRole.Weaver => "Ткач", JobRole.Seamster => "Швея",
-        JobRole.Storekeeper => "Кладовщик", _ => "Общая роль"
+        JobRole.Storekeeper => "Кладовщик", JobRole.Doctor => "Врач", JobRole.Paramedic => "Фельдшер", _ => "Общая роль"
     };
 }
 

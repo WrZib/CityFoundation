@@ -28,7 +28,8 @@ internal static class PersonnelValidation
         foreach (var site in sites.Values)
         {
             if (!PersonnelService.ValidName(site.Name) || !organizations.ContainsKey(site.OrganizationId) ||
-                !buildings.TryGetValue(site.BuildingId, out var building) || building.Kind != BuildingKind.Workplace ||
+                !buildings.TryGetValue(site.BuildingId, out var building) ||
+                (building.Kind != BuildingKind.Workplace && building.Kind != BuildingKind.MedicalClinic && building.Kind != BuildingKind.MedicalHospital) ||
                 !managed.Add(site.BuildingId))
                 throw Invalid("Площадка должна соответствовать одному предприятию своей организации.");
         }

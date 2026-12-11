@@ -20,9 +20,11 @@ namespace CityFoundation
     /// </summary>
     public partial class MedicalFacilityListWindow : Window
     {
-        public MedicalFacilityListWindow()
+        public MedicalFacilityListWindow(Window owner, CityFoundation.ViewModels.Healthcare.MedicalFacilityListViewModel vm)
         {
             InitializeComponent();
+            Owner = owner;
+            DataContext = vm;
         }
     }
 }

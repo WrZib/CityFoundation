@@ -185,8 +185,10 @@ public sealed partial class TerrainMeshScene
     }
     private static Model3DGroup CreateBuilding(BuildingKind kind, int variant, HousingDetails? housing = null)
     {
-        var b = new MeshPrimitives(); var wall = kind == BuildingKind.Workplace ? Color.FromRgb(180, 178, 158) : Color.FromRgb(226, 211, 173);
-        var roof = kind == BuildingKind.Home ? variant % 3 == 0 ? Color.FromRgb(141, 94, 77) : variant % 3 == 1 ? Color.FromRgb(108, 132, 121) : Color.FromRgb(165, 113, 83) : Color.FromRgb(113, 129, 137);
+        var b = new MeshPrimitives(); var wall = kind == BuildingKind.Workplace ? Color.FromRgb(180, 178, 158) :
+            kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital ? Color.FromRgb(200, 220, 230) : Color.FromRgb(226, 211, 173);
+        var roof = kind == BuildingKind.Home ? variant % 3 == 0 ? Color.FromRgb(141, 94, 77) : variant % 3 == 1 ? Color.FromRgb(108, 132, 121) : Color.FromRgb(165, 113, 83) :
+            kind == BuildingKind.MedicalClinic ? Color.FromRgb(110, 150, 170) : kind == BuildingKind.MedicalHospital ? Color.FromRgb(80, 120, 140) : Color.FromRgb(113, 129, 137);
         double h = kind == BuildingKind.Home ? .38 + variant % 2 * .18 : kind == BuildingKind.Workplace ? .45 : .67;
         if (housing != null)
         {
@@ -267,9 +269,21 @@ public sealed partial class TerrainMeshScene
                 b.Quad(new(at, y, .341), new(at + .09, y, .341), new(at + .09, y + .12, .341), new(at, y + .12, .341), window);
                 b.Quad(new(.341, y, at), new(.341, y, at + .09), new(.341, y + .12, at + .09), new(.341, y + .12, at), window);
             }
+        if (kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital)
+        {
+            var crossColor = Color.FromRgb(220, 50, 50); double crossZ = 0.342; double centerY = h * 0.6;
+            b.Quad(new(-.04, centerY - .15, crossZ), new(.04, centerY - .15, crossZ), new(.04, centerY + .15, crossZ), new(-.04, centerY + .15, crossZ), crossColor);
+            b.Quad(new(-.15, centerY - .04, crossZ), new(.15, centerY - .04, crossZ), new(.15, centerY + .04, crossZ), new(-.15, centerY + .04, crossZ), crossColor);
+        }
         if (housing?.Type == HousingType.HighRise)
             for (int floor = 1; floor < housing.Floors; floor++)
                 b.Box(-.2, .34, .2, .43, floor * .3 + .06, floor * .3 + .10, roof, wall);
+        if (kind == BuildingKind.MedicalHospital)
+        {
+            b.Box(-.34, -.34, .34, .34, 0, .6, wall, roof);
+            b.Box(-.1, -.1, .1, .1, .6, .8, wall, roof);
+        }
+
         if (housing is { AppearanceStage: > 0 })
             for (int i = 0; i < housing.AppearanceStage * 3; i++)
                 b.Quad(new(-.3 + i * .09, .04, .343), new(-.27 + i * .09, .04, .343),

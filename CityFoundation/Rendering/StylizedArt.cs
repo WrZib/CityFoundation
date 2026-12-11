@@ -14,7 +14,7 @@ public static class StylizedArt
         {
             dc.PushTransform(new ScaleTransform(unit, unit));
             var wall = kind switch { BuildingKind.Home => Color.FromRgb(229, 214, 175), BuildingKind.Workplace => Color.FromRgb(177, 177, 157),
-                BuildingKind.School => Color.FromRgb(221, 196, 149), _ => Color.FromRgb(208, 202, 180) };
+                BuildingKind.School => Color.FromRgb(221, 196, 149), BuildingKind.MedicalClinic or BuildingKind.MedicalHospital => Color.FromRgb(200, 220, 230), _ => Color.FromRgb(208, 202, 180) };
             var roof = kind switch { BuildingKind.Home => variant % 3 == 0 ? Color.FromRgb(137, 91, 76) : variant % 3 == 1 ? Color.FromRgb(102, 128, 120) : Color.FromRgb(164, 111, 79),
                 BuildingKind.Workplace => Color.FromRgb(104, 125, 126), BuildingKind.School => Color.FromRgb(134, 101, 81), _ => Color.FromRgb(109, 124, 146) };
             double height = kind == BuildingKind.Home ? .38 + (variant % 2) * .18 : kind == BuildingKind.Workplace ? .46 : .67;
@@ -64,6 +64,11 @@ public static class StylizedArt
             }
             else
                 Box(dc, -.11, -.11, .11, .11, height + .17, Shade(wall, 1.06), roof, height);
+            if (kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital)
+            {
+                var crossColor = Color.FromRgb(220, 50, 50);
+                Polygon(dc, Solid(crossColor), P(-.1, -.1, height + .01), P(.1, -.1, height + .01), P(.1, .1, height + .01), P(-.1, .1, height + .01));
+            }
             for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
             for (int i = 0; i < 3; i++)
             {

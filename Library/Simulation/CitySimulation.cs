@@ -6,6 +6,10 @@ using Library.Models;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
+using Library.Healthcare;
+using Library.Education;
+using Library.Industry;
+
 using Library.PoliceService;
 
 namespace Library.Simulation;
@@ -27,6 +31,8 @@ public static class CitySimulation
         engine.AddSystem(new TrafficSystem());
         engine.AddSystem(new ScheduledTransportSystem());
         engine.AddSystem(new TextileProductionSystem());
+        engine.AddSystem(new HealthcareSystem());
+        engine.AddSystem(new EducationSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
         engine.AddSystem(new FireSimulationSystem());
         engine.AddSystem(new PoliceSimulationSystem());

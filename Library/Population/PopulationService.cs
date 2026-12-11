@@ -34,6 +34,8 @@ public sealed class PopulationService
         var mother = Add(world, household, $"Анна {number}", Sex.Female, 28, home);
         var father = Add(world, household, $"Иван {number}", Sex.Male, 30, home);
         mother.Education.Level = father.Education.Level = EducationLevel.Secondary;
+        mother.PursueHigherEducation = world.City.RandomDouble() < 0.5;
+        father.PursueHigherEducation = world.City.RandomDouble() < 0.5;
         household.MotherId = mother.Id; household.FatherId = father.Id;
         var child = Add(world, household, $"Мария {number}", Sex.Female, 9, home);
         var teenager = Add(world, household, $"Алексей {number}", Sex.Male, 16, home);

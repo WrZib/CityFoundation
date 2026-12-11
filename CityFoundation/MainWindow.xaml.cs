@@ -18,6 +18,8 @@ using Microsoft.Win32;
 using System.Windows.Threading;
 using Library.Population;
 using Library.Textile;
+using Library.Healthcare;
+using Library.Education;
 using Library.Industry;
 using System.Windows.Media;
 using Library.FireService;
@@ -341,9 +343,15 @@ public partial class MainWindow : Window
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
         "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
-        "BUILD_School" => "Школа · 30 мест",
-        "BUILD_College" => "Колледж · 30 мест",
-        "BUILD_University" => "Университет · 30 мест",
+        "EDU_School" => "Школа",
+        "EDU_College" => "Колледж",
+        "EDU_University" => "Университет",
+        "EDU_List" => "Список учебных заведений",
+        "MED_Clinic" => "Поликлиника",
+        "MED_Hospital" => "Городская больница",
+        "MED_PrivateHospital" => "Частная больница",
+        "MED_Center" => "Медцентр",
+        "MED_List" => "Список мед. учреждений",
         "BUILD_Airport" => "Построить аэропорт",
         "BUILD_Seaport" => "Построить морской порт",
         "BUILD_BusStop" => "Построить автобусную остановку",
@@ -444,6 +452,17 @@ public partial class MainWindow : Window
             viewModel.Status = "Выберите свободную пригодную клетку рядом с дорогой.";
             return;
         }
+
+        if (_activeTool == "MED_List") { OpenMedicalList(); return; }
+        if (_activeTool == "MED_Clinic") { renderer?.SetMapTool(viewModel.PlaceMedicalClinic, groundPlacement: true); viewModel.Status = "Выберите клетку для поликлиники."; return; }
+        if (_activeTool == "MED_Hospital") { renderer?.SetMapTool(viewModel.PlaceMedicalHospital, groundPlacement: true); viewModel.Status = "Выберите клетку для больницы."; return; }
+        if (_activeTool == "MED_PrivateHospital") { renderer?.SetMapTool(viewModel.PlaceMedicalPrivateHospital, groundPlacement: true); viewModel.Status = "Выберите клетку для частной больницы."; return; }
+        if (_activeTool == "MED_Center") { renderer?.SetMapTool(viewModel.PlaceMedicalCenter, groundPlacement: true); viewModel.Status = "Выберите клетку для медцентра."; return; }
+
+        if (_activeTool == "EDU_School") { renderer?.SetMapTool(viewModel.PlaceSchool, groundPlacement: true); viewModel.Status = "Выберите клетку для школы."; return; }
+        if (_activeTool == "EDU_College") { renderer?.SetMapTool(viewModel.PlaceCollege, groundPlacement: true); viewModel.Status = "Выберите клетку для колледжа."; return; }
+        if (_activeTool == "EDU_University") { renderer?.SetMapTool(viewModel.PlaceUniversity, groundPlacement: true); viewModel.Status = "Выберите клетку для университета."; return; }
+        if (_activeTool == "EDU_List") { OpenEducationList(); return; }
 
         if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
         {
@@ -668,6 +687,8 @@ public partial class MainWindow : Window
         else if (viewModel.World!.City.Industry.Processors.Any(p => p.BuildingId == id) ||
                  viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id)) OpenIndustryFacilityCard(id);
         else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
+        else if (MedicalFacilityService.Find(viewModel.World!, id) != null) OpenMedicalCard(id);
+        else if (EducationFacilityService.Find(viewModel.World!, id) != null) OpenEducationCard(id);
         else if (FireStationService.Find(viewModel.World!, id) != null) OpenFireStationCard(id);
         else if (PoliceFacilityService.Find(viewModel.World!, id) != null) OpenPoliceFacilityCard(id);
         else OpenHousingCard(id);
@@ -856,6 +877,108 @@ public partial class MainWindow : Window
         textileCard.Show();
     }
 
+    private MedicalFacilityListWindow? medicalList;
+    private MedicalFacilityCardWindow? medicalCard;
+
+    private void OpenMedicalList()
+    {
+        if (!viewModel.EnsureReady("Медицинские учреждения")) return;
+        if (medicalList != null)
+        {
+            if (!medicalList.IsVisible) medicalList.Show();
+            medicalList.Activate();
+            return;
+        }
+
+        var listVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityListViewModel(
+            viewModel,
+            OpenMedicalCard,
+            FocusMedicalOnMap,
+            null
+        );
+
+        medicalList = new MedicalFacilityListWindow(this, listVm);
+        medicalList.Closed += (_, _) => medicalList = null;
+        medicalList.Show();
+    }
+
+    private void FocusMedicalOnMap(Guid id)
+    {
+        var building = viewModel.World?.City.Buildings.FirstOrDefault(b => b.Id == id);
+        if (building != null)
+        {
+            renderer?.FocusPosition(MapPosition.Center(building.Cell));
+            medicalList?.Hide();
+            Activate();
+        }
+    }
+
+    private void OpenMedicalCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка учреждения")) return;
+
+        if (medicalCard?.DataContext is CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel current && current.BuildingId == id)
+        {
+            medicalCard.Activate();
+            return;
+        }
+
+        medicalCard?.Close();
+        var cardVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel(viewModel, id, orgId => OpenPersonnel(orgId));
+        medicalCard = new MedicalFacilityCardWindow(this, cardVm);
+        medicalCard.Closed += (_, _) => medicalCard = null;
+        medicalCard.Show();
+    }
+
+    private EducationFacilityListWindow? educationList;
+    private EducationFacilityCardWindow? educationCard;
+
+    private void OpenEducationList()
+    {
+        if (!viewModel.EnsureReady("Учебные заведения")) return;
+        if (educationList != null)
+        {
+            if (!educationList.IsVisible) educationList.Show();
+            educationList.Activate();
+            return;
+        }
+
+        var listVm = new CityFoundation.ViewModels.Education.EducationFacilityListViewModel(
+            viewModel,
+            OpenEducationCard,
+            id =>
+            {
+                var b = viewModel.World?.City.Buildings.FirstOrDefault(x => x.Id == id);
+                if (b != null)
+                {
+                    renderer?.FocusPosition(MapPosition.Center(b.Cell));
+                    educationList?.Hide();
+                    Activate();
+                }
+            }
+        );
+
+        educationList = new EducationFacilityListWindow(this, listVm);
+        educationList.Closed += (_, _) => educationList = null;
+        educationList.Show();
+    }
+
+    private void OpenEducationCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка учебного заведения")) return;
+
+        if (educationCard?.DataContext is CityFoundation.ViewModels.Education.EducationFacilityCardViewModel current && current.BuildingId == id)
+        {
+            educationCard.Activate();
+            return;
+        }
+
+        educationCard?.Close();
+        var cardVm = new CityFoundation.ViewModels.Education.EducationFacilityCardViewModel(viewModel, id);
+
+        educationCard = new EducationFacilityCardWindow(this, cardVm);
+        educationCard.Closed += (_, _) => educationCard = null;
+        educationCard.Show();
     private void OpenFireStationList()
     {
         if (!viewModel.EnsureReady("Пожарные службы")) return;
@@ -1006,7 +1129,8 @@ public partial class MainWindow : Window
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[]
         {
-            "BUILD_School", "BUILD_College", "BUILD_University",
+            "EDU_School", "EDU_College", "EDU_University", "EDU_List", "MED_Clinic", "MED_Hospital",
+            "MED_PrivateHospital", "MED_Center", "MED_List", 
             "FIRE_Post", "FIRE_Station", "FIRE_Center", "FIRE_List",
             "POLICE_Post", "POLICE_Department", "POLICE_Swat", "POLICE_Prison", "POLICE_List",
             "BUILD_Erase"

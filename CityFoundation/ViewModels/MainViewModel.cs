@@ -9,6 +9,9 @@ using Library.Construction;
 using Library.Population;
 using Library.Simulation;
 using Library.Textile;
+using Library.Education;
+using Library.Healthcare;
+using Library.Industry;
 using Library.Transport;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -219,6 +222,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Notifications.Information("Текстильная фабрика построена", $"{name}: три цеха и 12 штатных мест.");
     });
 
+    public void PlaceMedicalClinic(RoadCell cell) => RunCityAction("Поликлиника", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.Clinic); Status = "Поликлиника построена."; });
+    public void PlaceMedicalHospital(RoadCell cell) => RunCityAction("Городская больница", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.Hospital); Status = "Городская больница построена."; });
+    public void PlaceMedicalPrivateHospital(RoadCell cell) => RunCityAction("Частная больница", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.PrivateHospital); Status = "Частная больница построена."; });
+    public void PlaceMedicalCenter(RoadCell cell) => RunCityAction("Медцентр", () => { new MedicalFacilityService().Place(World!, cell, FacilityType.SpecializedCenter); Status = "Медцентр построен."; });
+    public void PlaceSchool(RoadCell cell) => RunCityAction("Школа", () => { new EducationFacilityService().Place(World!, cell, BuildingKind.School); Status = "Школа построена."; });
+    public void PlaceCollege(RoadCell cell) => RunCityAction("Колледж", () => { new EducationFacilityService().Place(World!, cell, BuildingKind.College); Status = "Колледж построен."; });
+    public void PlaceUniversity(RoadCell cell) => RunCityAction("Университет", () => { new EducationFacilityService().Place(World!, cell, BuildingKind.University); Status = "Университет построен."; });
     public void PlaceFireStation(RoadCell cell, FireStationType type) => RunCityAction("Строительство подразделения МЧС", () =>
     {
         var station = new FireStationService().Place(World!, cell, type);

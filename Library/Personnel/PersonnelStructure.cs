@@ -77,7 +77,7 @@ public sealed partial class PersonnelService
     {
         var state = world.City.Personnel;
         var organization = Require(state.Organizations, o => o.Id == organizationId, "Организация");
-        var building = Require(world.City.Buildings, b => b.Id == buildingId && b.Kind == BuildingKind.Workplace, "Предприятие");
+        var building = Require(world.City.Buildings, b => b.Id == buildingId && (b.Kind == BuildingKind.Workplace || b.Kind == BuildingKind.MedicalClinic || b.Kind == BuildingKind.MedicalHospital), "Предприятие");
         if (state.Sites.Any(s => s.BuildingId == buildingId))
             throw new InvalidOperationException("Предприятие уже подключено к кадровому управлению.");
 

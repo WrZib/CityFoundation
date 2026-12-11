@@ -23,8 +23,10 @@ public sealed class MedicalFacilityService
             jobs: staff.Count,
             seats: staff.Sum(s => s.Count));
 
-        var name = $"{profile.Name} {world.City.Buildings.Count + 1}"; 
-        var building = new CityBuildingService().Place(world, cell, BuildingKind.Workplace, name); //Здание
+        var name = $"{profile.Name} {world.City.Buildings.Count + 1}";
+
+        var buildingKind = type == FacilityType.Hospital ? BuildingKind.MedicalHospital : BuildingKind.MedicalClinic;
+        var building = new CityBuildingService().Place(world, cell, buildingKind, name); //Здание
 
         new PersonnelService().CreateMedicalStaff(world, building, staff); //Кадры
 
@@ -51,10 +53,35 @@ public sealed class MedicalFacilityService
         var result = new List<PersonnelService.MedicalStaffSpec>();
         foreach (var (spec, count) in profile.Specializations)
         {
-            var dept = HealthcareCatalog.Department(spec);
+            string deptName = spec switch
+            {
+                MedicalSpecialization.Therapist => "Терапия",
+                MedicalSpecialization.Pediatrician => "Педиатрия",
+                MedicalSpecialization.Surgeon => "Хирургия",
+                MedicalSpecialization.Cardiologist => "Кардиология",
+                MedicalSpecialization.Neurologist => "Неврология",
+                MedicalSpecialization.Traumatologist => "Травматология",
+                MedicalSpecialization.Anesthesiologist => "Реанимация",
+                MedicalSpecialization.Paramedic => "Скорая помощь",
+                _ => "Прочее"
+            };
+
+            string jobName = spec switch
+            {
+                MedicalSpecialization.Therapist => "Терапевт",
+                MedicalSpecialization.Pediatrician => "Педиатр",
+                MedicalSpecialization.Surgeon => "Хирург",
+                MedicalSpecialization.Cardiologist => "Кардиолог",
+                MedicalSpecialization.Neurologist => "Невролог",
+                MedicalSpecialization.Traumatologist => "Травматолог",
+                MedicalSpecialization.Anesthesiologist => "Анестезиолог",
+                MedicalSpecialization.Paramedic => "Фельдшер",
+                _ => "Врач"
+            };
+
             result.Add(new PersonnelService.MedicalStaffSpec(
-                DivisionName: dept.ToString(),
-                JobName: spec.ToString(),
+                DivisionName: deptName,
+                JobName: jobName,
                 Role: MapRole(spec),
                 Education: spec == MedicalSpecialization.Paramedic ? EducationLevel.Vocational : EducationLevel.Higher,
                 Count: count));
