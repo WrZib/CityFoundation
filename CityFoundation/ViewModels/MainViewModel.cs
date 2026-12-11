@@ -244,38 +244,53 @@ public sealed class MainViewModel : INotifyPropertyChanged
         return buildingId;
     }
 
- 
-  
+
+
     private void PlaceExtractionSite(RoadCell cell, ResourceType type, int rate, int maxDistance = 12)
     {
         if (World == null || World.ExtractionSystem == null) return;
 
-        // --- ШАГ 1. Проверяем, есть ли месторождение прямо под клеткой ---
-        // GetCell возвращает nullable структуру ChunkCell
-        var cellData = World.GetCell(cell.X, cell.Y);
         ResourceDeposit? deposit = null;
 
-        if (cellData.HasValue && cellData.Value.ResourceDepositId != 0)
+        // Одна строительная клетка соответствует области 5x5 клеток карты.
+        int startX = cell.X * ConstructionGrid.CellSize;
+        int startY = cell.Y * ConstructionGrid.CellSize;
+
+        // Ищем месторождение непосредственно под строительной клеткой.
+        for (int x = startX; x < startX + ConstructionGrid.CellSize && deposit == null; x++)
         {
-            deposit = World.ResourceDeposits
-                .FirstOrDefault(d => d.Id == cellData.Value.ResourceDepositId
-                                  && d.Type == type
-                                  && d.RemainingAmount > 0);
+            for (int y = startY; y < startY + ConstructionGrid.CellSize; y++)
+            {
+                var cellData = World.GetCell(x, y);
+
+                if (cellData.HasValue && cellData.Value.ResourceDepositId != 0)
+                {
+                    deposit = World.ResourceDeposits.FirstOrDefault(d =>
+                        d.Id == cellData.Value.ResourceDepositId &&
+                        d.Type == type &&
+                        d.RemainingAmount > 0);
+
+                    if (deposit != null)
+                        break;
+                }
+            }
         }
 
-        // --- ШАГ 2. Если под клеткой нет нужного месторождения — ищем ближайшее ---
+        // Если под зданием нет нужного ресурса, ищем ближайшее месторождение.
         if (deposit == null)
         {
             deposit = World.ResourceDeposits
                 .Where(d => d.Type == type && d.RemainingAmount > 0)
-                .OrderBy(d => Math.Abs(d.CenterX - cell.X) + Math.Abs(d.CenterY - cell.Y))
+                .OrderBy(d =>
+                    Math.Abs(d.CenterX / ConstructionGrid.CellSize - cell.X) +
+                    Math.Abs(d.CenterY / ConstructionGrid.CellSize - cell.Y))
                 .FirstOrDefault();
 
             if (deposit != null)
             {
-                // Manhattan-расстояние до центра месторождения
-                int distance = Math.Abs(deposit.CenterX - cell.X)
-                             + Math.Abs(deposit.CenterY - cell.Y);
+                int distance =
+                    Math.Abs(deposit.CenterX / ConstructionGrid.CellSize - cell.X) +
+                    Math.Abs(deposit.CenterY / ConstructionGrid.CellSize - cell.Y);
 
                 if (distance > maxDistance)
                 {
@@ -299,14 +314,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var service = new CityBuildingService();
             var building = service.Place(World, cell, BuildingKind.Workplace);
 
-            // Меняем стандартное название на осмысленное
             building.Name = $"{type} Extraction Site #{building.Id}";
 
-            // --- ШАГ 4. Создаём предприятие добычи и связываем с месторождением ---
             var site = World.ExtractionSystem.CreateSite(deposit, rate);
             site.IsActive = true;
 
-            // --- ШАГ 5. Уведомляем рендерер об изменениях ---
             World.City.Revision++;
 
             Status = $"Предприятие «{type}» построено в клетке ({cell.X}, {cell.Y}). " +
@@ -314,7 +326,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         catch (InvalidOperationException ex)
         {
-            // Сервис сам формулирует причину отказа — передаём её пользователю
             ReportFailure("Строительство невозможно", ex.Message);
         }
     }
