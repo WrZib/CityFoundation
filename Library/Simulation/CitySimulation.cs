@@ -2,6 +2,7 @@ using Library.Models;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
+using Library.Healthcare;
 using Library.Industry;
 
 namespace Library.Simulation;
@@ -18,6 +19,7 @@ public static class CitySimulation
         engine.AddSystem(new TrafficSystem());
         engine.AddSystem(new ScheduledTransportSystem());
         engine.AddSystem(new TextileProductionSystem());
+        engine.AddSystem(new HealthcareSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
         return engine;
     }

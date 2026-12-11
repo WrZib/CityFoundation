@@ -12,6 +12,7 @@ namespace Library.Healthcare
     {
         public List<MedicalFacility> Facilities { get; set; } = new List<MedicalFacility>(); //Все учреждения
         public List<AmbulanceCrew> Crews { get; set; } = new List<AmbulanceCrew>(); //Все бригады скорой помощи
+        public List<MedicalCall> Calls { get; set; } = new List<MedicalCall>(); //Все звонки
         public long LastProcessedMinute { get; set; }
         [JsonIgnore] public long Revision { get; private set; }
         internal void Touch() => Revision++;
@@ -106,7 +107,7 @@ namespace Library.Healthcare
     /// <summary>
     /// Статус бригады скорой помощи
     /// </summary>
-    public enum CrewStatus { NotOnCall, OnTheWay, OnCall, CrewReturn, WaitingForBed } //Не на вызове, в пути, на вызове, возвращение, ожидание койки (для Resuscitation при нехватке мест)
+    public enum CrewStatus { NotOnCall, OnTheWay, OnCall, CrewReturn, Transporting, WaitingForBed } //Не на вызове, в пути, на вызове, возвращение, доставка больного, ожидание койки (для Resuscitation при нехватке мест)
 
     /// <summary>
     /// Статус вызова

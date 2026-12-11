@@ -17,6 +17,7 @@ using Microsoft.Win32;
 using System.Windows.Threading;
 using Library.Population;
 using Library.Textile;
+using Library.Healthcare;
 using Library.Industry;
 using System.Windows.Media;
 
@@ -321,9 +322,14 @@ public partial class MainWindow : Window
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
         "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
-        "BUILD_School" => "Школа · 30 мест",
-        "BUILD_College" => "Колледж · 30 мест",
-        "BUILD_University" => "Университет · 30 мест",
+        "EDU_School" => "Школа",
+        "EDU_College" => "Колледж",
+        "EDU_University" => "Университет",
+        "MED_Clinic" => "Поликлиника",
+        "MED_Hospital" => "Городская больница",
+        "MED_PrivateHospital" => "Частная больница",
+        "MED_Center" => "Медцентр",
+        "MED_List" => "Список мед. учреждений",
         "BUILD_Airport" => "Построить аэропорт",
         "BUILD_Seaport" => "Построить морской порт",
         "BUILD_BusStop" => "Построить автобусную остановку",
@@ -354,6 +360,16 @@ public partial class MainWindow : Window
             viewModel.Status = "Выберите свободную пригодную клетку рядом с дорогой.";
             return;
         }
+
+        if (_activeTool == "MED_List") { OpenMedicalList(); return; }
+        if (_activeTool == "MED_Clinic") { renderer?.SetMapTool(viewModel.PlaceMedicalClinic, groundPlacement: true); viewModel.Status = "Выберите клетку для поликлиники."; return; }
+        if (_activeTool == "MED_Hospital") { renderer?.SetMapTool(viewModel.PlaceMedicalHospital, groundPlacement: true); viewModel.Status = "Выберите клетку для больницы."; return; }
+        if (_activeTool == "MED_PrivateHospital") { renderer?.SetMapTool(viewModel.PlaceMedicalPrivateHospital, groundPlacement: true); viewModel.Status = "Выберите клетку для частной больницы."; return; }
+        if (_activeTool == "MED_Center") { renderer?.SetMapTool(viewModel.PlaceMedicalCenter, groundPlacement: true); viewModel.Status = "Выберите клетку для медцентра."; return; }
+
+        if (_activeTool == "EDU_School") { renderer?.SetMapTool(viewModel.PlaceSchool, groundPlacement: true); viewModel.Status = "Выберите клетку для школы."; return; }
+        if (_activeTool == "EDU_College") { renderer?.SetMapTool(viewModel.PlaceCollege, groundPlacement: true); viewModel.Status = "Выберите клетку для колледжа."; return; }
+        if (_activeTool == "EDU_University") { renderer?.SetMapTool(viewModel.PlaceUniversity, groundPlacement: true); viewModel.Status = "Выберите клетку для университета."; return; }
 
         if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
         {
@@ -430,6 +446,7 @@ public partial class MainWindow : Window
         else if (viewModel.World!.City.Industry.Processors.Any(p => p.BuildingId == id) ||
                  viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id)) OpenIndustryFacilityCard(id);
         else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
+        else if (MedicalFacilityService.Find(viewModel.World!, id) != null) OpenMedicalCard(id);
         else OpenHousingCard(id);
     }
 
@@ -616,6 +633,59 @@ public partial class MainWindow : Window
         textileCard.Show();
     }
 
+    private MedicalFacilityListWindow? medicalList;
+    private MedicalFacilityCardWindow? medicalCard;
+
+    private void OpenMedicalList()
+    {
+        if (!viewModel.EnsureReady("Медицинские учреждения")) return;
+        if (medicalList != null)
+        {
+            if (!medicalList.IsVisible) medicalList.Show();
+            medicalList.Activate();
+            return;
+        }
+
+        var listVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityListViewModel(
+            viewModel,
+            OpenMedicalCard,
+            FocusMedicalOnMap,
+            null
+        );
+
+        medicalList = new MedicalFacilityListWindow(this, listVm);
+        medicalList.Closed += (_, _) => medicalList = null;
+        medicalList.Show();
+    }
+
+    private void FocusMedicalOnMap(Guid id)
+    {
+        var building = viewModel.World?.City.Buildings.FirstOrDefault(b => b.Id == id);
+        if (building != null)
+        {
+            renderer?.FocusPosition(MapPosition.Center(building.Cell));
+            medicalList?.Hide();
+            Activate();
+        }
+    }
+
+    private void OpenMedicalCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка учреждения")) return;
+
+        if (medicalCard?.DataContext is CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel current && current.BuildingId == id)
+        {
+            medicalCard.Activate();
+            return;
+        }
+
+        medicalCard?.Close();
+        var cardVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel(viewModel, id);
+        medicalCard = new MedicalFacilityCardWindow(this, cardVm);
+        medicalCard.Closed += (_, _) => medicalCard = null;
+        medicalCard.Show();
+    }
+
     private void ConfirmBuildingRemoval(RoadCell cell)
     {
         if (!viewModel.EnsureReady("Снос здания")) return;
@@ -678,7 +748,8 @@ public partial class MainWindow : Window
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
-        "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
+        "Services" => new[] { "EDU_School", "EDU_College", "EDU_University", "MED_Clinic", "MED_Hospital",
+            "MED_PrivateHospital", "MED_Center", "MED_List", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },

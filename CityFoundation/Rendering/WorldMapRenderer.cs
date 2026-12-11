@@ -74,7 +74,8 @@ public class WorldMapRenderer : IDisposable
 		if (candidate == null || candidate.Kind is not (BuildingKind.Home or BuildingKind.Airport or BuildingKind.Seaport) &&
 					!currentWorld.City.Textile.Factories.Any(f => f.BuildingId == candidate.Id) &&
 					!currentWorld.City.Industry.Processors.Any(p => p.BuildingId == candidate.Id) &&
-					!currentWorld.City.Industry.PowerPlants.Any(p => p.BuildingId == candidate.Id))
+					!currentWorld.City.Industry.PowerPlants.Any(p => p.BuildingId == candidate.Id) &&
+                    !currentWorld.City.Healthcare.Facilities.Any(f => f.BuildingId == candidate.Id))
             return false;
         BuildingSelected?.Invoke(candidate.Id);
         return true;
