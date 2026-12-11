@@ -23,8 +23,10 @@ public sealed class MedicalFacilityService
             jobs: staff.Count,
             seats: staff.Sum(s => s.Count));
 
-        var name = $"{profile.Name} {world.City.Buildings.Count + 1}"; 
-        var building = new CityBuildingService().Place(world, cell, BuildingKind.Workplace, name); //Здание
+        var name = $"{profile.Name} {world.City.Buildings.Count + 1}";
+
+        var buildingKind = type == FacilityType.Hospital ? BuildingKind.MedicalHospital : BuildingKind.MedicalClinic;
+        var building = new CityBuildingService().Place(world, cell, buildingKind, name); //Здание
 
         new PersonnelService().CreateMedicalStaff(world, building, staff); //Кадры
 
