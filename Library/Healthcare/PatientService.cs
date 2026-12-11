@@ -38,49 +38,74 @@ public static class PatientService
         world.City.Healthcare.Touch();
     }
 
-    /// <summary>
-    /// Раз в игровую минуту: обслужить очереди.
-    /// </summary>
     public static void Advance(World world)
     {
+        var state = world.City.Healthcare;
+        long ticks = world.Clock.ElapsedTicks;
+        long currentMinute = ticks / TimeSpan.TicksPerMinute;
+
+        if (world.Clock.Now.Hour == 12 && state.LastDischargeDate.Date < world.Clock.Now.Date)
+        {
+            state.LastDischargeDate = world.Clock.Now.Date;
+
+            foreach (var facility in state.Facilities)
+            {
+                if (facility.Occupied > 0)
+                {
+                    int toDischarge = Math.Max(1, facility.Occupied / 5);
+                    facility.Occupied -= toDischarge;
+
+                    MedicalFacilityService.Record(world, facility, $"Плановая выписка: {toDischarge} чел.");
+                    world.City.Healthcare.Touch();
+                }
+            }
+        }
+
+        if (currentMinute % 5 != 0) return;
+
         foreach (var facility in world.City.Healthcare.Facilities)
         {
-            int slots = facility.SlotsPerMinute;
-            if (slots <= 0) continue;
+            if (facility.SlotsPerMinute <= 0) continue;
+
+            int staffCount = world.City.Residents.Count(r => r.IsAlive && r.Employment?.WorkplaceId == facility.BuildingId);
+            if (staffCount <= 0)
+            {
+                continue;
+            }
 
             bool changed = false;
 
-            // 1. Экстренные (Приоритет): сначала проверяем наличие свободных коек
-            while (slots > 0 && facility.EmergencyQueue.Count > 0)
+            //Экстренные (Приоритет): занимают койку
+            if (facility.EmergencyQueue.Count > 0)
             {
-                if (facility.Occupied >= facility.Beds) break; // коек нет — ждём
+                if (facility.Occupied < facility.Beds)
+                {
+                    var patientId = facility.EmergencyQueue[0];
+                    facility.EmergencyQueue.RemoveAt(0);
 
-                var patientId = facility.EmergencyQueue[0];
-                facility.EmergencyQueue.RemoveAt(0);
-
-                var patient = world.City.Residents.FirstOrDefault(r => r.Id == patientId && r.IsAlive);
-                if (patient == null) continue; // если умер, просто выкидываем
-
-                facility.Occupied++;
-                facility.Stats.Admissions++;
-                MedicalFacilityService.Record(world, facility, $"{patient.Name}: экстренная помощь, занята койка.");
-                slots--;
-                changed = true;
+                    var patient = world.City.Residents.FirstOrDefault(r => r.Id == patientId && r.IsAlive);
+                    if (patient != null)
+                    {
+                        facility.Occupied++;
+                        facility.Stats.Admissions++;
+                        MedicalFacilityService.Record(world, facility, $"{patient.Name}: экстренная помощь, занята койка.");
+                        changed = true;
+                    }
+                }
             }
-
-            // 2. Обычные (без занятия коек)
-            while (slots > 0 && facility.Queue.Count > 0)
+            //Обычные (без занятия коек)
+            else if (facility.Queue.Count > 0)
             {
                 var patientId = facility.Queue[0];
                 facility.Queue.RemoveAt(0);
 
                 var patient = world.City.Residents.FirstOrDefault(r => r.Id == patientId && r.IsAlive);
-                if (patient == null) continue;
-
-                facility.Stats.Admissions++;
-                MedicalFacilityService.Record(world, facility, $"{patient.Name}: приём окончен.");
-                slots--;
-                changed = true;
+                if (patient != null)
+                {
+                    facility.Stats.Admissions++;
+                    MedicalFacilityService.Record(world, facility, $"{patient.Name}: приём окончен.");
+                    changed = true;
+                }
             }
 
             if (changed) world.City.Healthcare.Touch();

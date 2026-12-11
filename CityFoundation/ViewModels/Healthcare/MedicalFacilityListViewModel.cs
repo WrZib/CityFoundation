@@ -29,7 +29,7 @@ public sealed class MedicalFacilityListViewModel : ModuleViewModel
     {
         OpenCommand = new(() => openCard(SelectedId!.Value), () => IsEditable && SelectedId.HasValue);
         FocusCommand = new(() => focusMap(SelectedId!.Value), () => IsEditable && SelectedId.HasValue);
-        PersonnelCommand = new(() => personnel?.Invoke(SelectedId!.Value), () => personnel != null && IsEditable && SelectedId.HasValue);
+        PersonnelCommand = new(() => personnel(SelectedId!.Value), () => IsEditable && SelectedId.HasValue);
         Refresh(true);
     }
 

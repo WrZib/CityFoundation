@@ -34,7 +34,7 @@
                     </WrapPanel>
                     <DataGrid Grid.Row="1" ItemsSource="{Binding Departments}" AutomationProperties.Name="Отделения учреждения">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Отделение" Width="*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Отделение" Width="*" Binding="{Binding Specialization}"/>
                             <DataGridTextColumn Header="Специальность" Width="1.4*" Binding="{Binding Specialization}"/>
                             <DataGridTextColumn Header="Сотрудников" Width="110" Binding="{Binding Staff}"/>
                             <DataGridTextColumn Header="Ставок" Width="90" Binding="{Binding Seats}"/>

@@ -1,6 +1,7 @@
 ﻿using Library.Models;
-using Library.Transport;
+using Library.Personnel;
 using Library.Population;
+using Library.Transport;
 
 namespace Library.Healthcare;
 
@@ -18,11 +19,18 @@ public sealed class AmbulanceService
             Position = position,
             Severity = severity,
             Status = CallStatus.Pending,
-            CreatedAt = world.Clock.Now
+            CreatedAt = world.Clock.Now,
+
+            Deadline = world.Clock.Now.AddMinutes(severity switch
+            {
+                CallSeverity.Resuscitation => 15,
+                CallSeverity.Emergency => 30,
+                _ => 60
+            })
         };
 
         world.City.Healthcare.Calls.Add(call);
-        world.City.Log(world.Clock.Now, $"Вызов скорой: {patient.Name}, тяжесть {severity}.");
+        world.City.Log(world.Clock.Now, $"Вызов скорой: {patient.Name}, тяжесть: {HealthcareCatalog.SeverityName(severity)}.");
         world.City.Healthcare.Touch();
         return call;
     }
@@ -31,16 +39,38 @@ public sealed class AmbulanceService
     {
         var state = world.City.Healthcare;
 
-        // 1. Диспетчеризация новых вызовов
-        var pendingCalls = state.Calls.Where(c => c.Status == CallStatus.Pending).ToList();
-        foreach (var call in pendingCalls)
+        foreach (var call in state.Calls.Where(c => !c.Terminal).ToList())
         {
-            var crew = state.Crews.FirstOrDefault(c =>
-                c.IsAvailable && HealthcareCatalog.CanServe(c.Kind, call.Severity));
-
-            if (crew != null)
+            if (call.Deadline.HasValue && world.Clock.Now > call.Deadline.Value &&
+                call.Status is CallStatus.Pending or CallStatus.Assigned or CallStatus.OnTheWay)
             {
-                AssignCrew(world, crew, call);
+                var patient = world.City.Residents.FirstOrDefault(r => r.Id == call.PatientResidentId);
+                if (patient != null && patient.IsAlive)
+                {
+                    patient.IsAlive = false;
+                    patient.Activity = ResidentActivity.Deceased;
+                    PersonnelService.Release(world, patient, "Смерть до прибытия скорой");
+
+                    if (patient.CurrentVehicleId is { } riding)
+                        world.City.Vehicles.FirstOrDefault(v => v.Id == riding)?.PassengerIds.Remove(patient.Id);
+                    patient.CurrentVehicleId = null;
+                    foreach (var car in world.City.Vehicles.Where(v => v.OwnerResidentId == patient.Id))
+                    { car.Journey = null; car.OwnerResidentId = null; }
+
+                    world.City.Deaths++;
+                    world.City.Revision++;
+
+                    world.City.Log(world.Clock.Now, $"{patient.Name} скончался до прибытия скорой помощи.");
+                    call.Status = CallStatus.Cancelled;
+                    call.FinishedAt = world.Clock.Now;
+
+                    var crew = state.Crews.FirstOrDefault(c => c.CurrentCallId == call.Id);
+                    if (crew != null)
+                    {
+                        var vehicle = world.City.Vehicles.First(v => v.Id == crew.VehicleId);
+                        SendCrewHome(world, crew, vehicle);
+                    }
+                }
             }
         }
 

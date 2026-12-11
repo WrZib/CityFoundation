@@ -680,7 +680,7 @@ public partial class MainWindow : Window
         }
 
         medicalCard?.Close();
-        var cardVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel(viewModel, id);
+        var cardVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel(viewModel, id, orgId => OpenPersonnel(orgId));
         medicalCard = new MedicalFacilityCardWindow(this, cardVm);
         medicalCard.Closed += (_, _) => medicalCard = null;
         medicalCard.Show();

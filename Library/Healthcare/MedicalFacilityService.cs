@@ -56,7 +56,7 @@ public sealed class MedicalFacilityService
             var dept = HealthcareCatalog.Department(spec);
             result.Add(new PersonnelService.MedicalStaffSpec(
                 DivisionName: dept.ToString(),
-                JobName: spec.ToString(),
+                JobName: HealthcareCatalog.SpecializationName(spec),
                 Role: MapRole(spec),
                 Education: spec == MedicalSpecialization.Paramedic ? EducationLevel.Vocational : EducationLevel.Higher,
                 Count: count));
