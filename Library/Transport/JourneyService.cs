@@ -28,7 +28,8 @@ public sealed class JourneyService
         if (destination is null) return Block(world, journey, "Здание назначения удалено.");
         if (journey.Route.Count == 0) return Block(world, journey, "Не задано начало маршрута.");
 
-        bool valid = journey.Route[^1] == destination.Entrance && world.RoadNetwork.Roads.ContainsKey(journey.CurrentCell);
+        bool valid = journey.Route[^1] == destination.Entrance && world.RoadNetwork.Roads.ContainsKey(journey.CurrentCell) &&
+            (journey.Mode == TravelMode.Pedestrian || !world.RoadNetwork.IsClosedToVehicles(destination.Entrance));
         for (int i = journey.SegmentIndex; valid && i + 1 < journey.Route.Count; i++)
             valid = world.RoadNetwork.CanTravel(journey.Route[i], journey.Route[i + 1], journey.Mode);
         if (valid)
@@ -56,7 +57,8 @@ public sealed class JourneyService
     }
 
     public MapPosition Advance(World world, Journey journey, MapPosition position, TimeSpan elapsed,
-        double speedKmH = 60, Func<RoadCell, RoadCell, bool>? canEnter = null)
+        double speedKmH = 60, Func<RoadCell, RoadCell, bool>? canEnter = null,
+        Func<MapPosition, double>? speedMultiplier = null)
     {
         if (journey.IsFinished) return position;
         journey.TravelSeconds += elapsed.TotalSeconds;
@@ -69,6 +71,7 @@ public sealed class JourneyService
             if (canEnter != null && !canEnter(from, to))
             { journey.Status = JourneyStatus.WaitingForTraffic; journey.Problem = "Впереди занят участок дороги."; return position; }
             double speed = RoutePlanner.EdgeSpeed(world, from, to, journey.Mode, speedKmH);
+            if (speedMultiplier != null) speed *= speedMultiplier(position);
             double distance = Math.Min(cellMeters - journey.SegmentProgressMeters, seconds * speed);
             journey.SegmentProgressMeters += distance; journey.DistanceTravelledMeters += distance;
             journey.HasDeparted = true;

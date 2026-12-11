@@ -24,7 +24,8 @@ public sealed class RoutePlanner
     {
         if (!double.IsFinite(maximumSpeedKmH) || maximumSpeedKmH <= 0) throw new ArgumentOutOfRangeException(nameof(maximumSpeedKmH));
         var network = world.RoadNetwork;
-        if (!network.Roads.ContainsKey(start) || !network.Roads.ContainsKey(end)) return new([], 0, 0);
+        if (!network.Roads.ContainsKey(start) || !network.Roads.ContainsKey(end) ||
+            mode != TravelMode.Pedestrian && network.IsClosedToVehicles(end)) return new([], 0, 0);
         double cellMeters = world.CellSizeMeters * ConstructionGrid.CellSize;
         var frontier = new PriorityQueue<RoadCell, double>();
         var costs = new Dictionary<RoadCell, double> { [start] = 0 };

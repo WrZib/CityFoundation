@@ -67,7 +67,15 @@ public static class TransitService
             if (oldIndex < line.StopDwellMinutes.Count) line.StopDwellMinutes.RemoveAt(oldIndex);
             if (oldIndex < line.CurrentStopIndex) line.CurrentStopIndex--;
             if (line.StopBuildingIds.Count < 2)
-            { world.City.BusLines.Remove(line); if (bus != null) world.City.Vehicles.Remove(bus); continue; }
+            {
+                world.City.BusLines.Remove(line);
+                if (bus != null)
+                {
+                    world.City.Incidents.Breakdowns.RemoveAll(item => item.VehicleId == bus.Id);
+                    world.City.Vehicles.Remove(bus);
+                }
+                continue;
+            }
             line.CurrentStopIndex = Math.Clamp(line.CurrentStopIndex, 0, line.StopBuildingIds.Count - 1);
             line.NextStopIndex = Math.Clamp(line.NextStopIndex, 0, line.StopBuildingIds.Count - 1);
             if (bus?.Journey is null && bus?.CurrentBuildingId == stopId)

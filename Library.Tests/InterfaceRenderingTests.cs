@@ -44,6 +44,36 @@ public class InterfaceRenderingTests
                 renderer.FocusCity(); renderer.RefreshCity(vm.SelectedResidentId, vm.PreviewRoute);
                 dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 root.UpdateLayout();
+                var incidentsButton = Buttons(root).Single(button => Equals(button.Tag, "Incidents"));
+                Assert.Null(incidentsButton.ContentTemplate);
+                var submenu = (WrapPanel)window.FindName("SubMenuPanel");
+                var submenuTitle = (TextBlock)window.FindName("SubMenuTitle");
+                var submenuBorder = (Border)window.FindName("SubMenuBorder");
+                (string Category, string Scenario)[] incidentMenu =
+                [
+                    ("Стихийное бедствие", "Торнадо"),
+                    ("Авария", "Упавшее дерево на дороге"),
+                    ("Поломка", "Поломка машины"),
+                    ("Происшествие", "Свалка")
+                ];
+                incidentsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(Visibility.Visible, submenuBorder.Visibility);
+                foreach (var (category, scenario) in incidentMenu)
+                {
+                    Assert.Equal("Инциденты", submenuTitle.Text);
+                    Assert.Equal(incidentMenu.Select(item => item.Category).Append("Управление"), submenu.Children.OfType<Button>().Select(button => button.Content));
+                    Assert.All(submenu.Children.OfType<Button>(), button => Assert.IsAssignableFrom<Geometry>(button.Tag));
+                    var categoryButton = submenu.Children.OfType<Button>().Single(button => Equals(button.Content, category));
+                    categoryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(category, submenuTitle.Text);
+                    Assert.Equal(new[] { "К подразделам", scenario }, submenu.Children.OfType<Button>().Select(button => button.Content));
+                    Assert.All(submenu.Children.OfType<Button>(), button => Assert.NotNull(button.ContentTemplate));
+                    var backButton = submenu.Children.OfType<Button>().Single(button => Equals(button.Content, "К подразделам"));
+                    backButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                incidentsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(Visibility.Collapsed, submenuBorder.Visibility);
+
                 var roadsButton = Buttons(root).Single(button => button.Tag is string tag && tag == "Roads");
                 roadsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

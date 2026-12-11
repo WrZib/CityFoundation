@@ -75,6 +75,9 @@ public sealed class HousingCardViewModel : INotifyPropertyChanged
                 // Блок с расчетным потреблением ресурсов
                 $"\nРасчётная потребность за сутки\nВода {metrics.WaterCubicMetersPerDay:F1} м³\nЭлектричество {metrics.ElectricityKwhPerDay:F1} кВт·ч\nОтходы {metrics.WasteKgPerDay:F1} кг";
 
+            if (city.World!.City.Incidents.HasOdor(home.Cell))
+                text += "\n\nНеприятный запах. Заселение приостановлено до уборки свалки.";
+
             // Блок детальной заселенности по этажам (только если есть модель)
             if (home.Housing != null)
                 text += "\n\nЗаселённость этажей\n" + string.Join("\n",

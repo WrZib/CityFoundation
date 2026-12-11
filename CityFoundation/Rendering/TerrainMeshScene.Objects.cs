@@ -27,6 +27,7 @@ public sealed partial class TerrainMeshScene
     private readonly Dictionary<Guid, ModelVisual3D> incidentVisuals = new();
     private int incidentGeneration;
 
+    internal bool ShowParkedVehicles { get; set; }
     private sealed class ActorNode
     {
         public ModelVisual3D Visual { get; } = new();
@@ -308,9 +309,11 @@ public sealed partial class TerrainMeshScene
     public void RefreshCity(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
     {
         if (Field == null || visible.Count == 0) return;
+        RefreshIncidentGround();
         if (overviewModel != null && skylineRevision != world.City.Revision) RefreshTerrainSelection();
-        bool natureDirty = cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision;
-        RebuildRoads(); RebuildBuildings(); if (natureDirty) RebuildNature(); 
+        bool natureDirty = cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision ||
+            drawnTreeFallRevision != world.City.Incidents.TreeFallRevision;
+        RebuildRoads(); RebuildBuildings(); if (natureDirty) RebuildNature();
         actorGeneration++; incidentGeneration++;
         RebuildIncidents();
         foreach (var person in world.City.Residents)
@@ -319,9 +322,10 @@ public sealed partial class TerrainMeshScene
                 (person.Activity is ResidentActivity.Walking or ResidentActivity.WaitingForBus or ResidentActivity.Blocked || person.Id == selectedResident))
                 Actor(person.Id, person.Position, 1, 0, true, VehicleKind.Car, person.Activity == ResidentActivity.Blocked);
         foreach (var vehicle in world.City.Vehicles)
-            if (vehicle.IsOnRoad || vehicle.Kind == VehicleKind.Bus ||
+            if (vehicle.IsOnRoad || vehicle.Kind == VehicleKind.Bus || ShowParkedVehicles ||
                 (vehicle.Kind is VehicleKind.FireTruck or VehicleKind.PoliceCar && vehicle.CurrentBuildingId == null))
-                Actor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY, false, vehicle.Kind, vehicle.Journey?.Status == JourneyStatus.Blocked);
+                Actor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY, false, vehicle.Kind,
+                    world.City.Incidents.IsBroken(vehicle.Id) || vehicle.Journey?.Status == JourneyStatus.Blocked);
         foreach (var trip in world.City.ScheduledTransport.Trips.Where(t => t.Status == ScheduledTransportStatus.InTransit))
         {
             var origin = world.City.Buildings.FirstOrDefault(b => b.Id == trip.OriginTerminalId);
@@ -501,6 +505,7 @@ public sealed partial class TerrainMeshScene
     }
     private void RebuildNature()
     {
+        drawnTreeFallRevision = world.City.Incidents.TreeFallRevision;
         var group = new Model3DGroup();
         var occupied = world.Roads.Select(r => r.Cell).Concat(world.City.Buildings.Select(b => b.Cell)).ToHashSet();
         foreach (var patch in visible)
@@ -645,63 +650,19 @@ public sealed partial class TerrainMeshScene
                 0.04);
         }
 
-        // Посаженные пользователем деревья
         foreach (var tree in world.PlacedTrees)
         {
-            double px = tree.X + 0.5;
-            double pz = tree.Y + 0.5;
-            double h = SurfaceHeight(px, pz);
-
-            // Ствол
-            double trunkHeight = 0.35;
-            double trunkWidth = 0.035;
-
-            placedObjects.Box(
-                px - trunkWidth,
-                pz - trunkWidth,
-                px + trunkWidth,
-                pz + trunkWidth,
-                h,
-                h + trunkHeight,
-                Color.FromRgb(116, 85, 55),
-                Color.FromRgb(116, 85, 55));
-
-            switch (tree.Type)
+            double x = tree.X + .5, z = tree.Y + .5;
+            if (!StaticInView(x, z)) continue;
+            var model = TreeModel(tree.Type);
+            if (tree.FallDirection is { } direction)
             {
-                case TreeModelType.Spruce:
-                    // Ель — коническая крона
-                    placedObjects.Cone(
-                        px, pz,
-                        h + trunkHeight,
-                        0.25,
-                        0.65,
-                        Color.FromRgb(55, 115, 75),
-                        8);
-                    break;
-
-                case TreeModelType.Deciduous:
-                    // Лиственное дерево — широкая крона
-                    placedObjects.Cone(
-                        px, pz,
-                        h + trunkHeight,
-                        0.32,
-                        0.45,
-                        Color.FromRgb(75, 145, 75),
-                        12);
-                    break;
-
-                case TreeModelType.Poplar:
-                    // Тополь — высокая узкая крона
-                    placedObjects.Cone(
-                        px, pz,
-                        h + trunkHeight,
-                        0.14,
-                        0.85,
-                        Color.FromRgb(65, 125, 80),
-                        8);
-                    break;
+                double angle = direction * Math.PI / 4;
+                group.Children.Add(LayTree(model, x, z, new(Math.Cos(angle), 0, Math.Sin(angle))));
             }
+            else group.Children.Add(PlaceTree(model, new(x, SurfaceHeight(x, z), z)));
         }
+        AddFallenTrees(group);
 
         group.Children.Add(placedObjects.Finish());
         group.Freeze(); natureVisual.Content = group;
@@ -813,6 +774,20 @@ public sealed partial class TerrainMeshScene
         foreach (var (id, actor) in actors)
             if (actor.Visual.Content != null && MeshPrimitives.RayBox(ray.Origin, ray.Direction, actor.Bounds) is { } t && t < nearest)
             { nearest = t; result = actor.Person ? id : world.City.Residents.FirstOrDefault(p => p.IsAlive && p.CurrentVehicleId == id)?.Id; }
+        return result;
+    }
+
+    internal Guid? PickVehicle(Point screen)
+    {
+        var ray = Ray(screen);
+        double nearest = PickGround(screen) is { } ground ? (ground - ray.Origin).Length + .02 : double.PositiveInfinity;
+        Guid? result = null;
+        foreach (var item in buildingBoxes)
+            if (MeshPrimitives.RayBox(ray.Origin, ray.Direction, item.Box) is { } t && t < nearest) nearest = t;
+        foreach (var vehicle in world.City.Vehicles)
+            if (actors.TryGetValue(vehicle.Id, out var actor) && actor.Visual.Content != null &&
+                MeshPrimitives.RayBox(ray.Origin, ray.Direction, actor.Bounds) is { } distance && distance < nearest)
+            { nearest = distance; result = vehicle.Id; }
         return result;
     }
 }

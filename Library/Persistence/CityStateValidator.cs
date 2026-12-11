@@ -30,6 +30,7 @@ internal static class CityStateValidator
         Unique(city.Residents.Select(r => r?.Id ?? Guid.Empty));
         Unique(city.Households.Select(h => h?.Id ?? Guid.Empty));
         Unique(city.Vehicles.Select(v => v?.Id ?? Guid.Empty));
+        Library.Incidents.IncidentState.Validate(world);
         Unique(city.BusLines.Select(l => l?.Id ?? Guid.Empty));
         Unique(city.ScheduledTransport.Trips.Select(t => t?.Id ?? Guid.Empty));
         var buildingIds = city.Buildings.ToDictionary(b => b.Id);

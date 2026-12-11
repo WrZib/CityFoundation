@@ -194,7 +194,8 @@ public sealed class PopulationSystem : ISimulationSystem
             return;
         }
         var car = world.City.Vehicles.FirstOrDefault(v => v.Id == person.OwnedVehicleId && v.OwnerResidentId == person.Id);
-        if (person.Preference == CommutePreference.Car && car != null && car.CurrentBuildingId == person.CurrentBuildingId &&
+        if (person.Preference == CommutePreference.Car && car != null && !world.City.Incidents.IsBroken(car.Id) &&
+            car.CurrentBuildingId == person.CurrentBuildingId &&
             Math.Abs(car.Position.X - person.Position.X) + Math.Abs(car.Position.Y - person.Position.Y) < .0001)
         {
             var planned = journeys.Create(world, person.CurrentBuildingId, destination.Value, person.Position, TravelMode.Vehicle, car.MaximumSpeedKmH);

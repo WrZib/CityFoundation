@@ -98,6 +98,7 @@ public sealed class TransitSystem : ISimulationSystem
     {
         var bus = world.City.Vehicles.FirstOrDefault(v => v.Id == line.VehicleId);
         if (bus is null) { line.Problem = "Автобус отсутствует."; return; }
+        if (world.City.Incidents.IsBroken(bus.Id)) { line.Problem = "Автобус сломан. Ожидание ремонта."; return; }
         for (int i = line.StopBuildingIds.Count - 1; i >= 0; i--)
             if (CityBuildingService.Find(world, line.StopBuildingIds[i])?.Kind != BuildingKind.BusStop)
             {
@@ -208,6 +209,7 @@ public sealed class TransitSystem : ISimulationSystem
     {
         var bus = world.City.Vehicles.FirstOrDefault(v => v.Id == line.VehicleId);
         if (bus is null) { line.Problem = "Автобус отсутствует."; return; }
+        if (world.City.Incidents.IsBroken(bus.Id)) { line.Problem = "Автобус сломан. Ожидание ремонта."; return; }
         line.StopBuildingIds.RemoveAll(id => CityBuildingService.Find(world, id) is null);
         if (bus.Journey is { IsFinished: false } moving)
         { if (CityBuildingService.Find(world, moving.DestinationBuildingId) is null && line.StopBuildingIds.Count > 0) JourneyService.Retarget(moving, line.StopBuildingIds[0]); line.Problem = moving.Problem; return; }

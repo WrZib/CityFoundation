@@ -1,6 +1,7 @@
 using Library.FireService;
 using Library.Finance;
 using Library.Industry;
+using Library.Incidents;
 using Library.Mining;
 using Library.Models;
 using Library.Population;
@@ -8,7 +9,6 @@ using Library.Textile;
 using Library.Transport;
 using Library.Healthcare;
 using Library.Education;
-using Library.Industry;
 
 using Library.PoliceService;
 
@@ -26,6 +26,7 @@ public static class CitySimulation
         engine.AddSystem(extractionSystem);
         engine.AddSystem(new HousingWearSystem());
         engine.AddSystem(new DemographySystem());
+        engine.AddSystem(new IncidentSystem());
         engine.AddSystem(new PopulationSystem());
         engine.AddSystem(new TransitSystem());
         engine.AddSystem(new TrafficSystem());

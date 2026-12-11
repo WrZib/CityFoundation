@@ -1,0 +1,62 @@
+<Window x:Class="CityFoundation.IncidentWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Инциденты" Width="375" SizeToContent="Height" MinWidth="345"
+        ResizeMode="CanMinimize" ShowInTaskbar="False" WindowStartupLocation="Manual" PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <Window.Background>
+        <SolidColorBrush Color="#0E131B"/>
+    </Window.Background>
+    <StackPanel Margin="16" TextElement.Foreground="{StaticResource ModuleText}">
+        <TextBlock x:Name="ScenarioTitle" Style="{StaticResource ModuleTitle}"/>
+        <TextBlock x:Name="Instructions" TextWrapping="Wrap" Foreground="{StaticResource ModuleMuted}" Margin="0,0,0,8"/>
+        <StackPanel x:Name="TornadoControls">
+            <UniformGrid Columns="2">
+                <StackPanel Margin="0,0,10,0">
+                    <Label Content="Диаметр, кл." Target="{Binding ElementName=Diameter}" Foreground="{StaticResource ModuleText}"/>
+                    <TextBox x:Name="Diameter" Text="5" MaxLength="3"/>
+                </StackPanel>
+                <StackPanel>
+                    <Label Content="Скорость, км/ч" Target="{Binding ElementName=Speed}" Foreground="{StaticResource ModuleText}"/>
+                    <TextBox x:Name="Speed" Text="45" MaxLength="3"/>
+                </StackPanel>
+            </UniformGrid>
+            <WrapPanel Margin="0,8,0,0">
+                <Button Content="Нарисовать маршрут" Click="DrawRoute_Click"/>
+                <Button x:Name="StartButton" Content="Запустить" Click="Start_Click" IsEnabled="False"/>
+            </WrapPanel>
+        </StackPanel>
+        <StackPanel x:Name="DumpControls">
+            <Label Content="Радиус, кл." Target="{Binding ElementName=Radius}" Foreground="{StaticResource ModuleText}"/>
+            <TextBox x:Name="Radius" Text="5" MaxLength="3" Width="70" HorizontalAlignment="Left"/>
+        </StackPanel>
+        <Button x:Name="SelectTargetButton" Content="Выбрать на карте" Click="SelectTarget_Click" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+        <StackPanel x:Name="VehicleControls" Margin="0,8,0,0">
+            <DockPanel>
+                <Button x:Name="BreakVehicleButton" DockPanel.Dock="Right" Content="Сломать" IsEnabled="False"
+                        Click="BreakSelected_Click" Margin="6,0,0,0"/>
+                <ComboBox x:Name="VehicleChoice" DisplayMemberPath="Label" AutomationProperties.Name="Машина для поломки"
+                          SelectionChanged="VehicleChoice_SelectionChanged"/>
+            </DockPanel>
+            <CheckBox x:Name="FollowVehicle" Content="Следить за машиной" IsEnabled="False"
+                      Foreground="{StaticResource ModuleText}" Margin="0,8,0,0"
+                      Checked="FollowVehicle_Changed" Unchecked="FollowVehicle_Changed"/>
+        </StackPanel>
+        <TextBlock x:Name="Feedback" Style="{StaticResource ModuleNotice}" MinHeight="32"/>
+        <Separator Margin="0,8"/>
+        <TextBlock Text="Активные инциденты" FontWeight="SemiBold" Margin="0,0,0,7"/>
+        <TextBlock x:Name="EmptyMessage" Text="Активных инцидентов нет." Foreground="{StaticResource ModuleMuted}" Margin="0,2,0,5"/>
+        <ListBox x:Name="ActiveList" MaxHeight="200" MinHeight="75" DisplayMemberPath="Label"
+                 Background="{StaticResource ModulePanel}" Foreground="{StaticResource ModuleText}"
+                 BorderBrush="{StaticResource ModuleBorder}"
+                 AutomationProperties.Name="Активные инциденты" SelectionChanged="ActiveList_SelectionChanged"/>
+        <TextBlock x:Name="Details" TextWrapping="Wrap" Foreground="{StaticResource ModuleMuted}" Margin="0,5"/>
+        <WrapPanel>
+            <Button x:Name="FocusButton" Content="Найти на карте" IsEnabled="False" Click="Focus_Click"/>
+            <Button x:Name="ResolveButton" Content="Устранить" IsEnabled="False" Click="Resolve_Click"/>
+            <Button x:Name="RestoreTreeButton" Content="Вернуть на место" Visibility="Collapsed" Click="RestoreTree_Click"/>
+        </WrapPanel>
+    </StackPanel>
+</Window>

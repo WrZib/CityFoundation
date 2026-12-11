@@ -80,5 +80,5 @@
             return chunk?.Cells[cellX, cellY];
         }
 
-        public void RebuildRoadNetwork() => RoadNetwork.Rebuild(Roads);
+        public void RebuildRoadNetwork() => RoadNetwork.Rebuild(Roads, City.Incidents.FallenTrees.Select(tree => tree.Road));
     }

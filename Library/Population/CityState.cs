@@ -145,6 +145,7 @@ public sealed class CityState
     public long Revision { get; set; }
     public List<CityEvent> Events { get; set; } = new();
     public FinanceState Finance { get; set; } = new();
+    public Library.Incidents.IncidentState Incidents { get; set; } = new();
 
     public uint NextRandom()
     {

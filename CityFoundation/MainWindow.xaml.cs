@@ -31,6 +31,14 @@ namespace CityFoundation;
 
 public partial class MainWindow : Window
 {
+    private static readonly (string Title, string Label, IncidentWindow.Scenario Scenario, string Icon)[] IncidentCategories =
+    [
+        ("Стихийное бедствие", "Торнадо", IncidentWindow.Scenario.Tornado, "M1,2 C14,0 16,4 7,5 C0,6 5,8 10,7 C13,8 8,9 6,10 C4,11 6,12 8,12"),
+        ("Авария", "Упавшее дерево на дороге", IncidentWindow.Scenario.FallenTree, "M7,1 L13,12 H1 Z M7,5 V8 M7,10 H7.1"),
+        ("Поломка", "Поломка машины", IncidentWindow.Scenario.Breakdown, "M9,1 C6,1 5,3 5.7,5 L1.5,9.3 A1.5,1.5 0 0 0 3.7,11.5 L8,7.2 C11,8 13,6 13,3 L11,5 L9,3 Z"),
+        ("Происшествие", "Свалка", IncidentWindow.Scenario.Dump, "M1,1 H13 V9 H6 L3,12 V9 H1 Z M7,3 V5.5 M7,7 H7.1")
+    ];
+
     private readonly MainViewModel viewModel = new();
     private readonly Stopwatch elapsed = new();
     private TimeSpan lastRenderingTime = TimeSpan.MinValue;
@@ -43,6 +51,7 @@ public partial class MainWindow : Window
     private string? _activeTool;
     private BudgetWindow? budgetWindow;
     private bool resourcesVisible;
+    private IncidentWindow? incidentWindow;
 
 
 
@@ -110,6 +119,7 @@ public partial class MainWindow : Window
         renderer = new WorldMapRenderer(MapViewport, MapContent) { ViewportInsets = new Thickness(350, 80, 210, 135) };
         renderer.ResidentSelected += viewModel.SelectResident;
         renderer.BuildingSelected += OpenBuildingCard;
+        renderer.IncidentSelected += id => OpenIncidents(null, id);
         renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
         await RunOperationAsync("Подготовка мира...", async () =>
         {
@@ -134,6 +144,7 @@ public partial class MainWindow : Window
 
     private async Task RenderWorldAsync()
     {
+        incidentWindow?.Close();
         housingCard?.Close(); housingCard = null;
         housingBrowser?.Close(); housingBrowser = null;
         terminalWindow?.Close(); terminalWindow = null;
@@ -297,6 +308,13 @@ public partial class MainWindow : Window
         }
         _activeCategory = tag; _activeTool = null;
         renderer?.ClearPaintBrush();
+        if (tag == "Incidents")
+        {
+            ShowIncidentCategories();
+            SubMenuBorder.Visibility = Visibility.Visible;
+            return;
+        }
+
         SubMenuPanel.Children.Clear();
         SubMenuTitle.Text = GetCategoryTitle(tag);
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
@@ -314,6 +332,49 @@ public partial class MainWindow : Window
             SubMenuPanel.Children.Add(b);
         }
         SubMenuBorder.Visibility = Visibility.Visible;
+    }
+
+    private void ShowIncidentCategories()
+    {
+        SubMenuTitle.Text = "Инциденты";
+        SubMenuPanel.Children.Clear();
+        foreach (var category in IncidentCategories)
+            AddIncidentMenuButton(category.Title, category.Icon,
+                () => ShowIncidentScenario(category.Title, category.Label, category.Scenario, category.Icon));
+        AddIncidentMenuButton("Управление", "M1,3 H5 M8,3 H13 M5,1 V5 M1,9 H8 M11,9 H13 M8,7 V11",
+            () => OpenIncidents(null));
+    }
+
+    private void ShowIncidentScenario(string category, string label, IncidentWindow.Scenario scenario, string icon)
+    {
+        SubMenuTitle.Text = category;
+        SubMenuPanel.Children.Clear();
+        AddIncidentMenuButton("К подразделам", "M7,1 L2,6 L7,11 M2,6 H13", ShowIncidentCategories);
+        AddIncidentMenuButton(label, icon, () => OpenIncidents(scenario));
+    }
+
+    private void OpenIncidents(IncidentWindow.Scenario? scenario, Guid? incidentId = null)
+    {
+        if (!viewModel.EnsureReady("Инциденты") || renderer == null) return;
+        if (incidentWindow == null)
+        {
+            incidentWindow = new IncidentWindow(this, viewModel, renderer);
+            incidentWindow.Closed += (_, _) => incidentWindow = null;
+            incidentWindow.Show();
+        }
+        if (incidentId is { } id) incidentWindow.SelectIncident(id);
+        else incidentWindow.LocateScenario(scenario);
+        if (incidentWindow.WindowState == WindowState.Minimized) incidentWindow.WindowState = WindowState.Normal;
+        incidentWindow.Activate();
+    }
+
+    private void AddIncidentMenuButton(string label, string icon, Action onClick)
+    {
+        var button = new Button { Content = label, Tag = Geometry.Parse(icon) };
+        button.SetResourceReference(ContentTemplateProperty, "IncidentButtonContent");
+        button.SetResourceReference(StyleProperty, "SubmenuButtonStyle");
+        button.Click += (_, _) => onClick();
+        SubMenuPanel.Children.Add(button);
     }
 
     private static IEnumerable<string> GetRoadTools() => new[]

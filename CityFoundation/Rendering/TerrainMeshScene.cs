@@ -21,6 +21,7 @@ public sealed partial class TerrainMeshScene : IDisposable
     natureVisual = new(),
     resourceVisual = new(),
     overlayVisual = new();
+    private readonly ModelVisual3D incidentGround = new();
     private readonly CancellationTokenSource shutdown = new();
     private readonly CancellationToken lifetime;
     private readonly World world;
@@ -65,6 +66,7 @@ public sealed partial class TerrainMeshScene : IDisposable
         View.Children.Add(resourceVisual);
         View.Children.Add(overlayVisual);
         View.Children.Add(new ModelVisual3D { Content = new AmbientLight(Colors.White) });
+        View.Children.Add(incidentGround);
         Panel.SetZIndex(View, 0); host.Children.Add(View); Resize();
     }
     public async Task InitializeAsync()

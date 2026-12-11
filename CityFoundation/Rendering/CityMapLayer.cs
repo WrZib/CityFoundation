@@ -24,6 +24,7 @@ public sealed class CityMapLayer : FrameworkElement
     private long buildingRevision = -1, lastTimestamp, order;
     private int buildingCount = -1, generation;
     public bool BuildingsTransparent { get; private set; }
+    internal bool ShowParkedVehicles { get; set; }
     public void SetBuildingsTransparent(bool transparent)
     {
         if (BuildingsTransparent == transparent) return;
@@ -60,6 +61,19 @@ public sealed class CityMapLayer : FrameworkElement
         }
         return null;
     }
+    internal Guid? PickVehicle(Point groundPoint)
+    {
+        for (int i = scene.Count - 1; i >= 0; i--)
+        {
+            if (!Contains(scene[i], groundPoint)) continue;
+            if (scene[i].Cell != null) return null;
+            if (scene[i] is ActorVisual actor && actor.Visual.Opacity > 0 &&
+                actor.Kind is ActorKind.Car or ActorKind.BlockedCar or ActorKind.Bus or ActorKind.BlockedBus or
+                    ActorKind.FireTruck or ActorKind.BlockedFireTruck or ActorKind.PoliceCar or ActorKind.BlockedPoliceCar)
+                return actor.Id;
+        }
+        return null;
+    }
     private static bool Contains(SceneItem item, Point point) => item.Visual.Transform.Inverse is { } inverse && item.Visual.ContentBounds.Contains(inverse.Transform(point));
     public void Refresh(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
     {
@@ -90,8 +104,8 @@ public sealed class CityMapLayer : FrameworkElement
         {
             if (vehicle.Id == selectedPerson?.CurrentVehicleId) selectedVehicle = vehicle;
             bool activeEmergency = vehicle.Kind is VehicleKind.FireTruck or VehicleKind.PoliceCar && vehicle.CurrentBuildingId == null;
-            if (!vehicle.IsOnRoad && vehicle.Kind != VehicleKind.Bus && !activeEmergency) continue;
-            bool blocked = vehicle.Journey?.Status == JourneyStatus.Blocked;
+            if (!vehicle.IsOnRoad && vehicle.Kind != VehicleKind.Bus && !activeEmergency && !ShowParkedVehicles) continue;
+            bool blocked = world.City.Incidents.IsBroken(vehicle.Id) || vehicle.Journey?.Status == JourneyStatus.Blocked;
             var kind = vehicle.Kind switch
             {
                 VehicleKind.Bus => blocked ? ActorKind.BlockedBus : ActorKind.Bus,

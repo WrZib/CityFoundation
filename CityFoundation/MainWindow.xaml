@@ -175,6 +175,16 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="IncidentButtonContent">
+            <StackPanel Orientation="Horizontal">
+                <Path Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"
+                      Stretch="Uniform" StrokeThickness="1.2" StrokeLineJoin="Round"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
 
     <Grid>
@@ -441,6 +451,7 @@
                             <Button Content="Население"       Tag="Population" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Экономика"       Tag="Economy"    Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Транспорт"       Tag="Transport" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
+                            <Button Content="Инциденты"       Tag="Incidents" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                         </WrapPanel>
                     </Grid>
                 </Border>

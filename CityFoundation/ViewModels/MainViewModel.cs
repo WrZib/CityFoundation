@@ -11,7 +11,6 @@ using Library.Simulation;
 using Library.Textile;
 using Library.Education;
 using Library.Healthcare;
-using Library.Industry;
 using Library.Transport;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -504,6 +503,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception ex) { ReportException("Расчёт жизни города", ex); }
         finally { IsBusy = false; RefreshClock(); RefreshCity(); }
     }
+    internal void RefreshAfterIncident() => RefreshCity();
+
     private void RefreshCity()
     {
         if (World is null) return;

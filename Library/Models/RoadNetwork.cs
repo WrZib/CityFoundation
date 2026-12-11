@@ -6,17 +6,30 @@ public enum TravelMode { Vehicle, Pedestrian, Bus }
 public sealed class RoadNetwork
 {
     private readonly Dictionary<RoadCell, Road> roads = new();
+    private readonly HashSet<RoadCell> vehicleClosures = new();
 
     public IReadOnlyDictionary<RoadCell, Road> Roads => roads;
     public long Revision { get; private set; }
 
-    public void Rebuild(IEnumerable<Road> source)
+    public void Rebuild(IEnumerable<Road> source, IEnumerable<RoadCell>? closedCells = null)
     {
         roads.Clear();
         foreach (var road in source)
             if (!roads.TryAdd(road.Cell, road))
                 throw new ArgumentException("Две дороги занимают одну клетку.", nameof(source));
+        if (closedCells != null)
+        {
+            vehicleClosures.Clear();
+            vehicleClosures.UnionWith(closedCells);
+        }
         Revision++;
+    }
+
+    public bool IsClosedToVehicles(RoadCell cell) => vehicleClosures.Contains(cell);
+
+    internal void SetVehicleClosure(RoadCell cell, bool closed)
+    {
+        if (closed ? vehicleClosures.Add(cell) : vehicleClosures.Remove(cell)) Revision++;
     }
 
     public static IEnumerable<RoadCell> AdjacentCells(RoadCell cell)
@@ -42,7 +55,8 @@ public sealed class RoadNetwork
     {
         if (!IsConnected(from, to)) return false;
         if (mode == TravelMode.Pedestrian) return true;
-        return AllowsDirection(roads[from], from, to) && AllowsDirection(roads[to], from, to);
+        // A vehicle already on the closed cell can leave it, but others cannot enter.
+        return !IsClosedToVehicles(to) && AllowsDirection(roads[from], from, to) && AllowsDirection(roads[to], from, to);
     }
 
     private static bool AllowsDirection(Road road, RoadCell from, RoadCell to)
@@ -59,7 +73,8 @@ public sealed class RoadNetwork
     /// <summary>Shortest route by cell count; missing or unreachable endpoints give an empty route.</summary>
     public IReadOnlyList<RoadCell> FindShortestRoute(RoadCell start, RoadCell end, TravelMode mode = TravelMode.Vehicle)
     {
-        if (!roads.ContainsKey(start) || !roads.ContainsKey(end)) return Array.Empty<RoadCell>();
+        if (!roads.ContainsKey(start) || !roads.ContainsKey(end) || mode != TravelMode.Pedestrian && IsClosedToVehicles(end))
+            return Array.Empty<RoadCell>();
         var queue = new Queue<RoadCell>();
         var previous = new Dictionary<RoadCell, RoadCell?> { [start] = null };
         queue.Enqueue(start);

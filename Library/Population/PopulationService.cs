@@ -9,6 +9,8 @@ public sealed class PopulationService
     {
         var home = CityBuildingService.Find(world, homeId);
         if (home?.Kind != BuildingKind.Home) throw new InvalidOperationException("Выберите жилой дом.");
+        if (world.City.Incidents.HasOdor(home.Cell))
+            throw new InvalidOperationException("Неприятный запах от свалки. Уберите свалки, влияющие на дом, чтобы заселить семью.");
         if (home.Housing is { } housing)
         {
             if (!housing.Habitable) throw new InvalidOperationException("Дом требует капитального ремонта.");

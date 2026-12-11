@@ -1,0 +1,231 @@
+using System.IO;
+using Library.Incidents;
+using Library.Models;
+using Library.Persistence;
+using Library.Population;
+using Library.Transport;
+using Xunit;
+
+namespace Library.Tests;
+
+public sealed class IncidentTests
+{
+    [Fact]
+    public void TornadoMovesAlongRouteDamagesEachHomeOnceAndLeavesGroundAfterStopping()
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var home = new CityBuildingService().PlaceHome(world, new(18, 11), HousingType.Detached, 1);
+        var placement = new NaturePlacementService(world);
+        var affectedTree = placement.PlaceTree(18, 12, TreeModelType.Poplar);
+        var outsideTree = placement.PlaceTree(18, 13, TreeModelType.Poplar);
+        var tornado = IncidentService.StartTornado(world, [new(10, 11), new(30, 11), new(18, 11), new(32, 11)], 3, 90);
+        var engine = city.Engine();
+        world.Clock.SetPaused(true);
+        engine.Advance(TimeSpan.FromSeconds(20));
+        Assert.Equal(MapPosition.Center(new(10, 11)), tornado.Position);
+
+        engine.AdvanceGameTime(TimeSpan.FromSeconds(90));
+        double damage = home.Housing!.Wear;
+        Assert.InRange(damage, 18, 18.01);
+        Assert.Equal(home.Id, Assert.Single(tornado.DamagedBuildings));
+        Assert.Contains(new RoadCell(18, 11), world.City.Incidents.BareGround);
+        Assert.DoesNotContain(new RoadCell(18, 12), world.City.Incidents.BareGround);
+        Assert.InRange(affectedTree.FallDirection!.Value, 0, 7);
+        Assert.False(outsideTree.IsFallen);
+        Assert.Empty(world.City.Incidents.FallenTrees);
+
+        Assert.True(IncidentService.Resolve(world, tornado.Id));
+        int scarSize = world.City.Incidents.BareGround.Count;
+        engine.AdvanceGameTime(TimeSpan.FromMinutes(1));
+        Assert.Equal(scarSize, world.City.Incidents.BareGround.Count);
+        Assert.Equal(damage, home.Housing.Wear);
+        Assert.True(affectedTree.IsFallen);
+        Assert.Empty(world.City.Incidents.Tornadoes);
+    }
+
+    [Theory]
+    [InlineData(4, 45, 12)]
+    [InlineData(4, 90, 24)]
+    [InlineData(8, 45, 24)]
+    public void TornadoDamageScalesWithDiameterAndSpeedForAllHousingTypes(int diameter, int speed, double expectedDamage)
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var builder = new CityBuildingService();
+        var apartment = builder.PlaceHome(world, new(18, 11), HousingType.Apartment, 2);
+        var tower = builder.PlaceHome(world, new(20, 11), HousingType.HighRise, 6);
+        var tornado = IncidentService.StartTornado(world, [new(14, 11), new(24, 11)], diameter, speed);
+
+        city.Engine().AdvanceGameTime(TimeSpan.FromMinutes(2));
+
+        Assert.Equal(2, tornado.DamagedBuildings.Count);
+        Assert.InRange(apartment.Housing!.Wear, expectedDamage, expectedDamage + .01);
+        Assert.InRange(tower.Housing!.Wear, expectedDamage, expectedDamage + .01);
+    }
+
+    [Fact]
+    public void FallenTreeStopsCarRoutesWhilePedestriansPassAndCleanupReopensRoad()
+    {
+        var city = new TestCity(8);
+        var world = city.World;
+        var engine = city.Engine();
+        engine.AdvanceGameTime(TimeSpan.FromSeconds(30));
+        var tree = new NaturePlacementService(world).PlaceTree(25, 9, TreeModelType.Deciduous);
+        var incident = IncidentService.FallTree(world, tree.Id);
+        Assert.Equal(TreeModelType.Deciduous, incident.Type);
+        Assert.Equal(world.Clock.Now, incident.StartedAt);
+        var planner = new RoutePlanner();
+        Assert.Empty(world.PlacedTrees);
+        Assert.Empty(planner.Find(world, new(10, 10), new(70, 10)).Cells);
+        Assert.NotEmpty(planner.Find(world, new(10, 10), new(70, 10), TravelMode.Pedestrian).Cells);
+        engine.AdvanceGameTime(TimeSpan.FromMinutes(3));
+        Assert.True(city.Car.Position.X < 25.5);
+        Assert.Equal(JourneyStatus.Blocked, city.Car.Journey!.Status);
+
+        Assert.True(IncidentService.Resolve(world, incident.Id));
+        Assert.NotEmpty(planner.Find(world, new(10, 10), new(70, 10)).Cells);
+        engine.AdvanceGameTime(TimeSpan.FromMinutes(3));
+        Assert.True(city.Car.Position.X > 25.5);
+    }
+
+    [Fact]
+    public void FallenTreeReturnsToItsOriginalCellAndReopensTheRoad()
+    {
+        var world = new TestCity().World;
+        var placement = new NaturePlacementService(world);
+        var original = placement.PlaceTree(25, 9, TreeModelType.Poplar);
+        original.Name = "Старый тополь";
+        var incident = IncidentService.FallTree(world, original.Id);
+
+        var replacement = placement.PlaceTree(25, 9, TreeModelType.Spruce);
+        Assert.Throws<InvalidOperationException>(() => IncidentService.RestoreFallenTree(world, incident.Id));
+        Assert.True(world.RoadNetwork.IsClosedToVehicles(incident.Road));
+        Assert.Same(replacement, Assert.Single(world.PlacedTrees));
+        Assert.Same(incident, Assert.Single(world.City.Incidents.FallenTrees));
+
+        world.PlacedTrees.Remove(replacement);
+        var restored = IncidentService.RestoreFallenTree(world, incident.Id);
+        Assert.Equal((original.Id, original.Type, original.Name, original.X, original.Y),
+            (restored.Id, restored.Type, restored.Name, restored.X, restored.Y));
+        Assert.Empty(world.City.Incidents.FallenTrees);
+        Assert.False(world.RoadNetwork.IsClosedToVehicles(incident.Road));
+    }
+
+    [Fact]
+    public void BreakdownFreezesMovingCarAndRepairResumesTheSameJourney()
+    {
+        var city = new TestCity(8);
+        var engine = city.Engine();
+        engine.AdvanceGameTime(TimeSpan.FromSeconds(90));
+        var vehicle = city.Car;
+        var journey = vehicle.Journey;
+        Assert.True(vehicle.IsOnRoad);
+        var position = vehicle.Position;
+        var breakdown = IncidentService.BreakVehicle(city.World, vehicle.Id);
+        engine.AdvanceGameTime(TimeSpan.FromMinutes(2));
+        Assert.Equal(position, vehicle.Position);
+        Assert.Equal(JourneyStatus.Blocked, vehicle.Journey!.Status);
+        Assert.Throws<InvalidOperationException>(() => IncidentService.BreakVehicle(city.World, vehicle.Id));
+        Assert.True(IncidentService.Resolve(city.World, breakdown.Id));
+        engine.AdvanceGameTime(TimeSpan.FromSeconds(60));
+        Assert.Same(journey, vehicle.Journey);
+        Assert.NotEqual(position, vehicle.Position);
+    }
+
+    [Fact]
+    public void CarsPassBreakdownsAtOneThirdSpeedAndRecoverNormalSpeedOutsideTheRadius()
+    {
+        var city = new TestCity(8);
+        var world = city.World;
+        var moving = city.Car;
+        var stopped = new Vehicle { Id = world.City.NewId(), Kind = VehicleKind.Car };
+        PlaceOnRoad(moving, 28);
+        PlaceOnRoad(stopped, 30);
+        world.City.Vehicles.Add(stopped);
+        IncidentService.BreakVehicle(world, stopped.Id);
+
+        var traffic = new TrafficSystem();
+        var tick = TimeSpan.FromSeconds(1);
+        double normalDistance = RoutePlanner.EdgeSpeed(world, new(28, 10), new(29, 10), TravelMode.Vehicle,
+            moving.MaximumSpeedKmH) / MovementTiming.GameSecondsPerMovementSecond;
+        traffic.Update(world, tick);
+        Assert.Equal(normalDistance / 3, moving.Journey!.DistanceTravelledMeters, precision: 9);
+
+        double endOfZone = stopped.Position.X + IncidentService.BreakdownRadius;
+        for (int step = 0; step < 100 && moving.Position.X <= endOfZone; step++)
+            traffic.Update(world, tick);
+        Assert.True(moving.Position.X > endOfZone);
+        Assert.Equal(JourneyStatus.Moving, moving.Journey.Status);
+        Assert.Equal(MapPosition.Center(new(30, 10)), stopped.Position);
+
+        double before = moving.Journey.DistanceTravelledMeters;
+        traffic.Update(world, tick);
+        Assert.Equal(normalDistance, moving.Journey.DistanceTravelledMeters - before, precision: 9);
+
+        void PlaceOnRoad(Vehicle vehicle, int x)
+        {
+            vehicle.Position = MapPosition.Center(new(x, 10));
+            vehicle.CurrentBuildingId = null;
+            vehicle.Journey = new JourneyService().Create(world, null, city.Work.Id, vehicle.Position, TravelMode.Vehicle);
+            vehicle.Journey.HasDeparted = true;
+        }
+    }
+
+    [Fact]
+    public void DumpBlocksNewFamiliesOnlyWhileAnyDumpStillCoversTheHome()
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var home = new CityBuildingService().PlaceHome(world, new(20, 11), HousingType.Apartment, 2);
+        var population = new PopulationService();
+        population.SettleFamily(world, home.Id);
+        var first = IncidentService.PlaceDump(world, new(20, 13), 2);
+        var second = IncidentService.PlaceDump(world, new(21, 12), 2);
+        Assert.False(first.Affects(new(22, 11)));
+        Assert.Contains("Неприятный запах", Assert.Throws<InvalidOperationException>(() => population.SettleFamily(world, home.Id)).Message);
+        Assert.Equal(4, HousingService.Residents(world, home.Id));
+        Assert.True(IncidentService.Resolve(world, first.Id));
+        Assert.Throws<InvalidOperationException>(() => population.SettleFamily(world, home.Id));
+        Assert.True(IncidentService.Resolve(world, second.Id));
+        population.SettleFamily(world, home.Id);
+        Assert.Equal(8, HousingService.Residents(world, home.Id));
+    }
+
+    [Fact]
+    public void SaveRestoresAllActiveIncidentsAndRoadClosure()
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var tree = new NaturePlacementService(world).PlaceTree(25, 9, TreeModelType.Poplar);
+        var closure = IncidentService.FallTree(world, tree.Id);
+        var breakdown = IncidentService.BreakVehicle(world, city.Car.Id);
+        var dump = IncidentService.PlaceDump(world, new(10, 12), 2);
+        var tornadoTree = new NaturePlacementService(world).PlaceTree(22, 23, TreeModelType.Deciduous);
+        var tornado = IncidentService.StartTornado(world, [new(20, 22), new(80, 22)], 4, 45);
+        city.Engine().AdvanceGameTime(TimeSpan.FromSeconds(20));
+        Assert.True(tornadoTree.IsFallen);
+        string path = Path.Combine(Path.GetTempPath(), $"city-incidents-{Guid.NewGuid():N}.sav");
+        try
+        {
+            var saves = new WorldSaveService();
+            saves.Save(world, path);
+            var loaded = saves.Load(path);
+            Assert.True(loaded.RoadNetwork.IsClosedToVehicles(closure.Road));
+            Assert.Equal(closure, Assert.Single(loaded.City.Incidents.FallenTrees));
+            Assert.Equal(breakdown, Assert.Single(loaded.City.Incidents.Breakdowns));
+            Assert.Equal(dump, Assert.Single(loaded.City.Incidents.Dumps));
+            var loadedTornado = Assert.Single(loaded.City.Incidents.Tornadoes);
+            Assert.Equal(tornado.Position, loadedTornado.Position);
+            Assert.Equal(tornado.Route, loadedTornado.Route);
+            Assert.True(loaded.City.Incidents.BareGround.SetEquals(world.City.Incidents.BareGround));
+            Assert.Equal(tornado.StartedAt, loadedTornado.StartedAt);
+            Assert.Equal(tornadoTree.FallDirection, Assert.Single(loaded.PlacedTrees).FallDirection);
+            var restoredTree = IncidentService.RestoreFallenTree(loaded, closure.Id);
+            Assert.Equal(tree.Id, restoredTree.Id);
+            Assert.Equal(tree.Type, restoredTree.Type);
+            Assert.False(loaded.RoadNetwork.IsClosedToVehicles(closure.Road));
+        }
+        finally { File.Delete(path); }
+    }
+}

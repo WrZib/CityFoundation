@@ -1,3 +1,4 @@
+using Library.Incidents;
 using Library.Models;
 using Library.Population;
 using Library.Simulation;
@@ -14,10 +15,23 @@ public sealed class TrafficSystem : ISimulationSystem
     {
         var reservations = new Dictionary<Lane, Guid>();
         var vehicles = world.City.Vehicles.Where(v => v.Journey is { IsFinished: false }).ToArray();
-        foreach (var vehicle in vehicles.Where(v => v.IsOnRoad)) Reserve(vehicle);
+        var incidents = world.City.Incidents;
+        var obstructions = incidents.Breakdowns.Count == 0 ? Array.Empty<MapPosition>() : world.City.Vehicles
+            .Where(vehicle => incidents.IsBroken(vehicle.Id)).Select(vehicle => vehicle.Position).ToArray();
+        Func<MapPosition, double>? speedMultiplier = obstructions.Length == 0 ? null : SpeedNearBreakdown;
+        foreach (var vehicle in vehicles)
+            if (vehicle.IsOnRoad && !incidents.IsBroken(vehicle.Id)) Reserve(vehicle);
         foreach (var vehicle in vehicles.OrderBy(v => v.Journey!.Route.Count - v.Journey.SegmentIndex).ThenBy(v => v.Id))
         {
             var trip = vehicle.Journey!;
+            if (incidents.IsBroken(vehicle.Id))
+            {
+                trip.Status = JourneyStatus.Blocked;
+                trip.Problem = "Машина сломана. Ожидание ремонта.";
+                trip.NetworkRevision = -1;
+                SyncOwner(vehicle);
+                continue;
+            }
             foreach (var key in reservations.Where(p => p.Value == vehicle.Id).Select(p => p.Key).ToArray()) reservations.Remove(key);
             if (!journeys.EnsureRoute(world, trip, vehicle.MaximumSpeedKmH)) { if (trip.HasDeparted) Reserve(vehicle); SyncOwner(vehicle); continue; }
             if (trip.Route.Count > 1 && !trip.HasDeparted)
@@ -28,7 +42,7 @@ public sealed class TrafficSystem : ISimulationSystem
             }
             double previousDistance = trip.DistanceTravelledMeters;
             vehicle.Position = journeys.Advance(world, trip, vehicle.Position, gameTimeStep, vehicle.MaximumSpeedKmH,
-                (from, to) => Available(to, to.X - from.X, to.Y - from.Y, vehicle.Id));
+                (from, to) => Available(to, to.X - from.X, to.Y - from.Y, vehicle.Id), speedMultiplier);
             if (trip.DistanceTravelledMeters > previousDistance && trip.Route.Count >= 2)
             {
                 int index = Math.Min(trip.SegmentIndex, trip.Route.Count - 2);
@@ -39,6 +53,17 @@ public sealed class TrafficSystem : ISimulationSystem
             if (trip.IsFinished) vehicle.CurrentBuildingId = trip.DestinationBuildingId;
             else if (trip.HasDeparted) Reserve(vehicle);
             SyncOwner(vehicle);
+        }
+
+        double SpeedNearBreakdown(MapPosition position)
+        {
+            foreach (var obstruction in obstructions)
+            {
+                double dx = position.X - obstruction.X, dy = position.Y - obstruction.Y;
+                if (dx * dx + dy * dy <= IncidentService.BreakdownRadius * IncidentService.BreakdownRadius)
+                    return 1.0 / IncidentService.BreakdownSlowdown;
+            }
+            return 1;
         }
 
         bool Available(RoadCell cell, int dx, int dy, Guid id)

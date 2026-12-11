@@ -17,7 +17,7 @@ using System.Windows.Media.Imaging;
 
 namespace CityFoundation.Rendering;
 
-public class WorldMapRenderer : IDisposable
+public partial class WorldMapRenderer : IDisposable
 {
     private const double CellPixelSize = 0.5;
 
@@ -168,6 +168,7 @@ public class WorldMapRenderer : IDisposable
     //отключает активные элементы
     public void ClearPaintBrush()
     {
+        ClearIncidentTool();
         mapAction = null;
         mapLineAction = null;
         lineStart = null;
@@ -200,7 +201,26 @@ public class WorldMapRenderer : IDisposable
     { ClearPaintBrush(); mapAction = action; GroundPlacement = groundPlacement; Mouse.OverrideCursor = Cursors.Cross; UpdateLod(); }
 
     public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route)
-    { if (meshScene != null) meshScene.RefreshCity(selected, route); else { cityLayer?.Refresh(selected, route); natureLayer?.RefreshObstacles(); } }
+    {
+        RefreshVehicleFollow();
+        bool showParkedVehicles = vehicleLabels.Count != 0;
+        if (meshScene != null)
+        {
+            meshScene.ShowParkedVehicles = showParkedVehicles;
+            meshScene.RefreshCity(selected, route);
+        }
+        else
+        {
+            if (cityLayer != null)
+            {
+                cityLayer.ShowParkedVehicles = showParkedVehicles;
+                cityLayer.Refresh(selected, route);
+            }
+            natureLayer?.RefreshObstacles();
+            natureObjectsLayer?.RefreshFallenTrees();
+        }
+        RefreshIncidentVisuals(force: false);
+    }
     public void RefreshNatureObjects()
     {
         if (meshScene != null)
@@ -262,6 +282,7 @@ public class WorldMapRenderer : IDisposable
         content.RenderTransform = transform;
 
         viewport.ClipToBounds = true;
+        AddIncidentOverlay();
 
         RenderOptions.SetBitmapScalingMode(
             content,
@@ -283,16 +304,18 @@ public class WorldMapRenderer : IDisposable
     private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (currentWorld == null) return;
-        if (meshScene != null) { meshScene.Resize(); return; }
+        if (meshScene != null) { meshScene.Resize(); RefreshIncidentVisuals(); return; }
         translate.X += (e.NewSize.Width - e.PreviousSize.Width) / 2;
         translate.Y += (e.NewSize.Height - e.PreviousSize.Height) / 2;
         ClampTranslation();
+        RefreshIncidentVisuals();
     }
-    private void OnLostMouseCapture(object sender, MouseEventArgs e) { StopPainting(); isDragging = false; Mouse.OverrideCursor = null; }
+    private void OnLostMouseCapture(object sender, MouseEventArgs e) { EndIncidentStroke(); StopPainting(); isDragging = false; Mouse.OverrideCursor = null; }
 
     public void Dispose()
     {
         ClearPaintBrush();
+        viewport.Children.Remove(incidentOverlay);
         meshScene?.Dispose(); meshScene = null;
         renderCancellation?.Cancel();
         renderCancellation?.Dispose();
@@ -311,6 +334,7 @@ public class WorldMapRenderer : IDisposable
         buildingCycle.Reset();
         ClearPaintBrush();
         currentWorld = world;
+        incidentOverlay.Reset();
         construction = new RoadConstructionService(world);
         world.RebuildRoadNetwork();
 
@@ -509,6 +533,7 @@ public class WorldMapRenderer : IDisposable
     // LOD сеток
     private void UpdateLod()
     {
+        RefreshIncidentVisuals();
         bool transparent = GroundPlacement || isToolActive && !isErasing;
         meshScene?.SetBuildingsTransparent(transparent);
         cityLayer?.SetBuildingsTransparent(transparent);
@@ -537,6 +562,7 @@ public class WorldMapRenderer : IDisposable
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton == MouseButton.Left) incidentMouseDown = false;
         // Ctrl временно превращает ЛКМ в панорамирование карты даже в режиме строительства.
         if (e.ChangedButton == MouseButton.Left && IsCtrlPressed())
         {
@@ -547,6 +573,12 @@ public class WorldMapRenderer : IDisposable
             dragStart = lastMousePosition; hasDragged = false;
             viewport.CaptureMouse();
             Mouse.OverrideCursor = Cursors.SizeAll;
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && BeginIncidentInput(e.GetPosition(viewport)))
+        {
             e.Handled = true;
             return;
         }
@@ -630,6 +662,22 @@ public class WorldMapRenderer : IDisposable
 
     private void OnMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton == MouseButton.Left && incidentStroke)
+        {
+            ExtendIncidentStroke(e.GetPosition(viewport));
+            EndIncidentStroke();
+            viewport.ReleaseMouseCapture();
+            incidentMouseDown = false;
+            e.Handled = true;
+            return;
+        }
+        if (e.ChangedButton == MouseButton.Left && incidentMouseDown)
+        {
+            incidentMouseDown = false;
+            e.Handled = true;
+            return;
+        }
+
         if (isSelectingMapLine && e.ChangedButton == MouseButton.Left)
         {
             isSelectingMapLine = false;
@@ -681,6 +729,7 @@ public class WorldMapRenderer : IDisposable
                 return;
             }
             buildingCycle.Reset();
+            if (TrySelectIncident(screen)) return;
             var ground = ViewToGround(screen);
             if ((meshScene?.PickResident(screen) ?? cityLayer?.PickResident(ground)) is { } picked) { ResidentSelected?.Invoke(picked); return; }
             double x = ground.X / (ConstructionGrid.CellSize * CellPixelSize);
@@ -735,6 +784,13 @@ public class WorldMapRenderer : IDisposable
 
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
+        if (incidentStroke)
+        {
+            ExtendIncidentStroke(e.GetPosition(viewport));
+            return;
+        }
+        if (incidentRadius > 0) UpdateIncidentHover(e.GetPosition(viewport));
+
         var hoverCell = isToolActive || mapAction != null || mapLineAction != null
         ? PickConstructionCell(e.GetPosition(viewport))
         : null;
@@ -778,7 +834,12 @@ public class WorldMapRenderer : IDisposable
     }
 
     private void MoveCameraBy(Vector difference)
-    { if (meshScene != null) meshScene.Pan(difference); else { translate.X += difference.X; translate.Y += difference.Y; ClampTranslation(); } }
+    {
+        if (FollowedIncidentVehicle() != null) return;
+        if (meshScene != null) meshScene.Pan(difference);
+        else { translate.X += difference.X; translate.Y += difference.Y; ClampTranslation(); }
+        RefreshIncidentVisuals();
+    }
     private static bool IsCtrlPressed() =>
         Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
     private void StopPainting()
@@ -849,6 +910,11 @@ public class WorldMapRenderer : IDisposable
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
         double factor = Math.Pow(1.12, Math.Clamp(e.Delta / 120.0, -10, 10));
+        if (FollowedIncidentVehicle() is { } vehicle)
+        {
+            FocusPosition(vehicle.Position, scale.ScaleX * factor);
+            return;
+        }
         if (meshScene != null) { meshScene.ZoomAt(e.GetPosition(viewport), factor); scale.ScaleX = scale.ScaleY = meshScene.Zoom; UpdateLod(); return; }
 
         double newZoom = Math.Clamp(

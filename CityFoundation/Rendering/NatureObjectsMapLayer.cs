@@ -7,15 +7,19 @@ namespace CityFoundation.Rendering;
 
 public sealed class NatureObjectsMapLayer : FrameworkElement
 {
+    private static readonly Brush BareSoil = new SolidColorBrush(Color.FromRgb(158, 118, 80));
     private readonly World world;
     private readonly double cellPixels;
     private readonly VisualCollection visuals;
     private readonly DrawingVisual drawing = new();
+    private readonly Drawing[] trees;
+    private long drawnTreeFallRevision;
 
     public NatureObjectsMapLayer(World world, double cellPixels)
     {
         this.world = world;
         this.cellPixels = cellPixels;
+        trees = Enumerable.Range(0, 3).Select(i => StylizedArt.Tree(i, cellPixels)).ToArray();
 
         visuals = new VisualCollection(this);
         visuals.Add(drawing);
@@ -32,6 +36,7 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
 
     public void Refresh()
     {
+        drawnTreeFallRevision = world.City.Incidents.TreeFallRevision;
         using var dc = drawing.RenderOpen();
 
         foreach (var park in world.Parks)
@@ -53,6 +58,26 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
         {
             DrawArea(dc, pond, Color.FromRgb(65, 155, 205));
         }
+        foreach (var tree in world.PlacedTrees.OrderBy(tree => tree.X + tree.Y))
+        {
+            if ((uint)tree.Type >= trees.Length) continue;
+            var matrix = IsometricProjection.UprightMatrix;
+            if (tree.FallDirection is { } direction)
+            {
+                double angle = direction * Math.PI / 4;
+                double dx = Math.Cos(angle), dy = Math.Sin(angle);
+                matrix = new(dy, -dx, -dx, -dy, 0, 0);
+            }
+            matrix.Translate((tree.X + .5) * cellPixels, (tree.Y + .5) * cellPixels);
+            dc.PushTransform(new MatrixTransform(matrix));
+            dc.DrawDrawing(trees[(int)tree.Type]);
+            dc.Pop();
+        }
+    }
+
+    internal void RefreshFallenTrees()
+    {
+        if (drawnTreeFallRevision != world.City.Incidents.TreeFallRevision) Refresh();
     }
 
     private void DrawArea(
@@ -78,6 +103,11 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
             brush,
             pen,
             new Rect(x, y, width, height));
+        if (obj is Park or Greenery)
+            for (int cx = obj.X; cx < obj.X + obj.Width; cx++)
+                for (int cy = obj.Y; cy < obj.Y + obj.Height; cy++)
+                    if (world.City.Incidents.BareGround.Contains(new(cx, cy)))
+                        dc.DrawRectangle(BareSoil, null, new Rect(cx * cellPixels, cy * cellPixels, cellPixels, cellPixels));
     }
     private void DrawBicyclePath(DrawingContext dc, NatureObject path)
     {
