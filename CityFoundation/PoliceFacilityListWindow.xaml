@@ -1,0 +1,37 @@
+﻿<Window x:Class="CityFoundation.PoliceFacilityListWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Полиция, спецназ и УИС" Width="920" Height="460" MinWidth="680" MinHeight="340"
+        WindowStartupLocation="CenterOwner" Background="#0E131B" Foreground="#E6EAF0" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="ModuleStyles.xaml"/>
+    </Window.Resources>
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,10">
+            <TextBlock Text="Полиция, спецназ и УИС" Style="{StaticResource ModuleTitle}"/>
+            <TextBlock Text="{Binding Summary}" Foreground="{StaticResource ModuleMuted}"/>
+        </StackPanel>
+        <DataGrid Grid.Row="1" ItemsSource="{Binding Facilities}" SelectedValuePath="BuildingId"
+                  SelectedValue="{Binding SelectedId, Mode=TwoWay}">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Подразделение" Width="1.5*" Binding="{Binding Name}"/>
+                <DataGridTextColumn Header="Тип" Width="1.1*" Binding="{Binding TypeLabel}"/>
+                <DataGridTextColumn Header="Клетка" Width="75" Binding="{Binding CellLabel}"/>
+                <DataGridTextColumn Header="Техника" Width="125" Binding="{Binding VehiclesLabel}"/>
+                <DataGridTextColumn Header="УИС / КПЗ" Width="85" Binding="{Binding InmatesLabel}"/>
+                <DataGridTextColumn Header="Штат" Width="75" Binding="{Binding StaffingLabel}"/>
+                <DataGridTextColumn Header="Пресечено" Width="90" Binding="{Binding IncidentsResolved}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <WrapPanel Grid.Row="2" Margin="0,10,0,0">
+            <Button Content="Открыть карточку" Command="{Binding OpenCommand}"/>
+            <Button Content="Найти на карте" Command="{Binding FocusCommand}"/>
+            <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
+        </WrapPanel>
+    </Grid>
+</Window>

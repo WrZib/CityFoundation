@@ -1,19 +1,22 @@
-using CityFoundation.Rendering;
-using Library.Construction;
+using Library.FireService;
 using Library.Generation;
 using Library.Industry;
-using Library.Mining;
 using Library.Models;
 using Library.Persistence;
+using Library.PoliceService;
+using CityFoundation.Rendering;
+using Library.Construction;
 using Library.Population;
 using Library.Simulation;
 using Library.Textile;
 using Library.Transport;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using System.Linq;
+
+
 namespace CityFoundation.ViewModels;
 
 public sealed class MainViewModel : INotifyPropertyChanged
@@ -215,6 +218,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var name = CityBuildingService.Find(World!, factory.BuildingId)!.Name;
         Notifications.Information("Текстильная фабрика построена", $"{name}: три цеха и 12 штатных мест.");
     });
+
+    public void PlaceFireStation(RoadCell cell, FireStationType type) => RunCityAction("Строительство подразделения МЧС", () =>
+    {
+        var station = new FireStationService().Place(World!, cell, type);
+        var name = CityBuildingService.Find(World!, station.BuildingId)!.Name;
+        Notifications.Information("Подразделение МЧС построено", $"{name}: техники {station.CrewIds.Count}, штат {station.StaffCapacity}.");
+    });
+
+    public void PlacePoliceFacility(RoadCell cell, PoliceFacilityType type) => RunCityAction("Строительство подразделения полиции / УИС", () =>
+    {
+        var facility = new PoliceFacilityService().Place(World!, cell, type);
+        var name = CityBuildingService.Find(World!, facility.BuildingId)!.Name;
+        Notifications.Information("Подразделение построено", $"{name}: техники {facility.UnitIds.Count}, штат {facility.StaffCapacity}.");
+    });
+
     public Guid? PlaceIndustryProcessor(RoadCell cell, ResourceType resource, MaterialType output)
     {
         Guid? buildingId = null;

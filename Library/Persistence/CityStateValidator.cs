@@ -3,6 +3,8 @@ using Library.Personnel;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
+using Library.FireService;
+using Library.PoliceService;
 
 namespace Library.Persistence;
 
@@ -156,6 +158,8 @@ internal static class CityStateValidator
             if (entry is null || entry.Message is null || entry.Message.Length > 2048) Fail();
         PersonnelValidation.Validate(world, buildingIds);
         TextileValidation.Validate(world, buildingIds);
+        FireValidation.Validate(world, buildingIds);
+        PoliceValidation.Validate(world, buildingIds);
 
         bool Inside(RoadCell cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < world.TotalCellWidth / ConstructionGrid.CellSize && cell.Y < world.TotalCellHeight / ConstructionGrid.CellSize;
         bool Position(MapPosition point) => double.IsFinite(point.X) && double.IsFinite(point.Y) && point.X >= 0 && point.Y >= 0 &&
