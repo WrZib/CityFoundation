@@ -8,12 +8,13 @@ using Library.PoliceService;
 using Library.Textile;
 using Library.Transport;
 using System.Text.Json.Serialization;
+using Library.Finance;
 
 namespace Library.Population;
 
 public enum Sex { Female, Male }
 public enum EducationLevel { None, Secondary, Vocational, Higher }
-public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport, BusStop, TransitControlCenter }
+public enum BuildingKind { Home, Workplace, School, College, University, Airport, Seaport, BusStop, TransitControlCenter, FactoryWorkshop, AutoPlant }
 public enum CommutePreference { Walk, Car, Bus }
 public enum ResidentActivity { AtHome, Working, Studying, Walking, Driving, WaitingForBus, RidingBus, Blocked, Retired, Unemployed, Deceased, WaitingForActivity, Flying, Sailing }
 
@@ -143,6 +144,7 @@ public sealed class CityState
     public int Deaths { get; set; }
     public long Revision { get; set; }
     public List<CityEvent> Events { get; set; } = new();
+    public FinanceState Finance { get; set; } = new();
 
     public uint NextRandom()
     {

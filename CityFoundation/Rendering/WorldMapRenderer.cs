@@ -36,15 +36,26 @@ public class WorldMapRenderer : IDisposable
     private RoadMapLayer? roadLayer;
     private CityMapLayer? cityLayer;
     private NatureMapLayer? natureLayer;
+    private NatureObjectsMapLayer? natureObjectsLayer;
     private TerrainMeshScene? meshScene;
     public bool UseTerrainMesh { get; private set; }
     public TerrainMeshScene? MeshScene => meshScene;
     public Task WaitForTerrainAsync() => meshScene?.WhenIdle ?? Task.CompletedTask;
     public async Task SetTerrainMeshModeAsync(bool enabled)
     { UseTerrainMesh = enabled; if (currentWorld != null) await SetWorldAsync(currentWorld); }
+    public void SetResourcesVisible(bool visible)
+    {
+        meshScene?.SetResourcesVisible(visible);
+    }
     public bool FocusHill()
     { if (meshScene == null) return false; meshScene.FocusHill(ViewportInsets); return true; }
     private Action<RoadCell>? mapAction;
+    private Action<RoadCell, RoadCell>? mapLineAction;
+
+    private RoadCell? lineStart;
+    private RoadCell? lineEnd;
+
+    private bool isSelectingMapLine;
     public bool GroundPlacement { get; private set; }
     public RoadCell? PickMapActionCell(Point screen) => GroundPlacement ? PickConstructionCell(screen)
         : PickBuildingCell(screen) ?? PickConstructionCell(screen);
@@ -156,6 +167,10 @@ public class WorldMapRenderer : IDisposable
     public void ClearPaintBrush()
     {
         mapAction = null;
+        mapLineAction = null;
+        lineStart = null;
+        lineEnd = null;
+        isSelectingMapLine = false;
         GroundPlacement = false;
         roadLayer?.SetHover(null, ConstructionGrid.CellSize * CellPixelSize);
         meshScene?.SetHover(null, false);
@@ -169,12 +184,32 @@ public class WorldMapRenderer : IDisposable
         Mouse.OverrideCursor = null;
         UpdateLod();
     }
+    public void SetMapLineTool(Action<RoadCell, RoadCell> action)
+    {
+        ClearPaintBrush();
+
+        mapLineAction = action;
+        Mouse.OverrideCursor = Cursors.Cross;
+
+        UpdateLod();
+    }
 
     public void SetMapTool(Action<RoadCell> action, bool groundPlacement = false)
     { ClearPaintBrush(); mapAction = action; GroundPlacement = groundPlacement; Mouse.OverrideCursor = Cursors.Cross; UpdateLod(); }
 
     public void RefreshCity(Guid? selected, IReadOnlyList<RoadCell>? route)
     { if (meshScene != null) meshScene.RefreshCity(selected, route); else { cityLayer?.Refresh(selected, route); natureLayer?.RefreshObstacles(); } }
+    public void RefreshNatureObjects()
+    {
+        if (meshScene != null)
+        {
+            meshScene.RefreshNatureObjects();
+        }
+        else
+        {
+            natureObjectsLayer?.Refresh();
+        }
+    }
 
     public void FocusPosition(MapPosition position, double zoom = 12)
     {
@@ -322,6 +357,7 @@ public class WorldMapRenderer : IDisposable
 
 
             natureLayer = null;
+            natureObjectsLayer = null;
             cityLayer = null;
 
             content.Width = world.TotalCellWidth * CellPixelSize;
@@ -334,6 +370,16 @@ public class WorldMapRenderer : IDisposable
 
             natureLayer = new NatureMapLayer(world, CellPixelSize) { Width = content.Width, Height = content.Height, IsHitTestVisible = false };
             Panel.SetZIndex(natureLayer, 25); content.Children.Add(natureLayer);
+            natureObjectsLayer = new NatureObjectsMapLayer(world, ConstructionGrid.CellSize * CellPixelSize)
+            {
+                Width = content.Width,
+                Height = content.Height,
+                IsHitTestVisible = false
+            };
+
+            Panel.SetZIndex(natureObjectsLayer, 30);
+            content.Children.Add(natureObjectsLayer);
+
             UpdateLod();
             RedrawRoads();
             cityLayer = new CityMapLayer(world, ConstructionGrid.CellSize * CellPixelSize)
@@ -503,6 +549,31 @@ public class WorldMapRenderer : IDisposable
             return;
         }
 
+        if (mapLineAction != null && e.ChangedButton == MouseButton.Left)
+        {
+            var cell = PickConstructionCell(e.GetPosition(viewport));
+
+            if (cell == null)
+            {
+                Feedback(
+                    NotificationLevel.Error,
+                    "Велодорожка",
+                    "Выберите клетку внутри карты.");
+                e.Handled = true;
+                return;
+            }
+
+            lineStart = cell;
+            lineEnd = cell;
+            isSelectingMapLine = true;
+
+            viewport.CaptureMouse();
+            Mouse.OverrideCursor = Cursors.Cross;
+
+            e.Handled = true;
+            return;
+        }
+
         if (mapAction != null && e.ChangedButton == MouseButton.Left)
         {
             var screenPosition = e.GetPosition(viewport);
@@ -557,6 +628,27 @@ public class WorldMapRenderer : IDisposable
 
     private void OnMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (isSelectingMapLine && e.ChangedButton == MouseButton.Left)
+        {
+            isSelectingMapLine = false;
+
+            var start = lineStart;
+            var end = PickConstructionCell(e.GetPosition(viewport)) ?? lineEnd;
+
+            lineStart = null;
+            lineEnd = null;
+
+            viewport.ReleaseMouseCapture();
+            Mouse.OverrideCursor = Cursors.Cross;
+
+            if (start != null && end != null)
+            {
+                mapLineAction?.Invoke(start.Value, end.Value);
+            }
+
+            e.Handled = true;
+            return;
+        }
         if (isPainting && e.ChangedButton == MouseButton.Left)
         {
             //отмена режима рисования
@@ -641,9 +733,16 @@ public class WorldMapRenderer : IDisposable
 
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
-        var hoverCell = isToolActive || mapAction != null ? PickConstructionCell(e.GetPosition(viewport)) : null;
+        var hoverCell = isToolActive || mapAction != null || mapLineAction != null
+        ? PickConstructionCell(e.GetPosition(viewport))
+        : null;
         roadLayer?.SetHover(hoverCell, ConstructionGrid.CellSize * CellPixelSize, hoverCell != null && roadEdit?.LastResult.Failure?.Cell == hoverCell);
         meshScene?.SetHover(hoverCell, hoverCell != null && roadEdit?.LastResult.Failure?.Cell == hoverCell);
+        if (isSelectingMapLine)
+        {
+            lineEnd = hoverCell ?? lineEnd;
+            return;
+        }
         if (isDragging && IsCtrlPressed())
         {
             Point ctrlPosition = e.GetPosition(viewport);

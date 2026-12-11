@@ -1,3 +1,4 @@
+using Library.Finance;
 using Library.Models;
 using Library.Population;
 
@@ -173,8 +174,14 @@ public sealed class RoadEditSession
     private readonly World world;
     private readonly RoadConstructionService service;
     private readonly List<Road> original;
+    private readonly FinanceService financeService = new();
+
     private bool finished;
     private bool erasing;
+
+    private const decimal DirtRoadCost = 500m;
+    private const decimal OrdinaryRoadCost = 1000m;
+
     public RoadEditResult LastResult { get; private set; } = new(0, 0);
 
     internal RoadEditSession(World world, RoadConstructionService service)
@@ -184,20 +191,113 @@ public sealed class RoadEditSession
         original = RoadConstructionService.Copy(world.Roads);
     }
 
-    public RoadEditResult Preview(RoadCell start, RoadCell end, RoadType type, RoadDirection direction, bool erase = false)
+    public RoadEditResult Preview(
+        RoadCell start,
+        RoadCell end,
+        RoadType type,
+        RoadDirection direction,
+        bool erase = false)
     {
-        if (finished) throw new InvalidOperationException("Редактирование уже завершено.");
+        if (finished)
+            throw new InvalidOperationException("Редактирование уже завершено.");
+
         Restore();
+
         erasing = erase;
-        LastResult = erase ? service.Erase(start, end) : service.Build(start, end, type, direction);
+
+        LastResult = erase
+            ? service.Erase(start, end)
+            : service.Build(start, end, type, direction);
+
         return LastResult;
     }
+
     public RoadEditResult Commit()
     {
-        if (!finished && erasing && LastResult.HasChanges) service.UpdateBuildingsAfterRoadRemoval(original);
+        if (finished)
+            return LastResult;
+
+        if (erasing && LastResult.HasChanges)
+        {
+            service.UpdateBuildingsAfterRoadRemoval(original);
+        }
+        else if (!erasing && LastResult.HasChanges)
+        {
+            decimal totalCost = 0;
+            RoadCell firstChangedCell = new(0, 0);
+
+            foreach (var road in world.Roads)
+            {
+                Road? oldRoad = null;
+
+                foreach (var originalRoad in original)
+                {
+                    if (originalRoad.Cell == road.Cell)
+                    {
+                        oldRoad = originalRoad;
+                        break;
+                    }
+                }
+
+                bool changed = oldRoad == null ||
+                    oldRoad.Type != road.Type ||
+                    oldRoad.Direction != road.Direction ||
+                    oldRoad.Axis != road.Axis ||
+                    oldRoad.OneWayFrom != road.OneWayFrom;
+
+                if (!changed)
+                    continue;
+
+                if (totalCost == 0)
+                    firstChangedCell = road.Cell;
+
+                if (road.Type == RoadType.Dirt)
+                    totalCost += DirtRoadCost;
+                else if (road.Type == RoadType.Ordinary)
+                    totalCost += OrdinaryRoadCost;
+            }
+
+            var finance = world.City.Finance;
+
+            if (totalCost > finance.Balance)
+            {
+                decimal available = finance.Balance;
+
+                Restore();
+
+                LastResult = new RoadEditResult(
+                    0,
+                    LastResult.RequestedCells,
+                    new RoadPlacementFailure(
+                        RoadFailure.InsufficientFunds,
+                        firstChangedCell,
+                        $"Недостаточно средств. Требуется {totalCost}, доступно {available}."));
+            }
+            else if (totalCost > 0)
+            {
+                financeService.AddExpense(
+                    finance,
+                    totalCost,
+                    "Строительство дорог",
+                    finance.LastProcessedDate);
+            }
+        }
+
         finished = true;
         return LastResult;
     }
-    public void Cancel() { if (!finished) Restore(); finished = true; }
-    private void Restore() { world.Roads = RoadConstructionService.Copy(original); world.RebuildRoadNetwork(); }
+
+    public void Cancel()
+    {
+        if (!finished)
+            Restore();
+
+        finished = true;
+    }
+
+    private void Restore()
+    {
+        world.Roads = RoadConstructionService.Copy(original);
+        world.RebuildRoadNetwork();
+    }
 }

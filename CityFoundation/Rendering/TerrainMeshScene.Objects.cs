@@ -44,6 +44,7 @@ public sealed partial class TerrainMeshScene
         public Model3DGroup? Roads;
         public (long Roads, long City, bool Trees) NatureStamp = (-1, -1, false);
         public Model3DGroup? Nature;
+        public Model3DGroup? Resources;
     }
     private readonly ConditionalWeakTable<Patch, PatchDecoration> decorations = new();
     private readonly Dictionary<Guid, (double X, double Z, double Low, double High, BuildingAppearanceKey Appearance, bool Transparent, Model3DGroup Model, Rect3D Bounds)> buildingInstances = new();
@@ -232,7 +233,33 @@ public sealed partial class TerrainMeshScene
             b.Box(-.16, -.06, -.07, .04, h, h + .28, wall, roof);
         }
         else if (kind == BuildingKind.Workplace) b.Box(.08, .05, .23, .2, h, h + .3, wall, roof);
-        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter)) b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
+        else if (kind == BuildingKind.FactoryWorkshop)
+        {
+            var brick = Color.FromRgb(176, 132, 108);
+            var smokestack = Color.FromRgb(122, 116, 110);
+            var door = Color.FromRgb(96, 104, 112);
+            var glass = Color.FromRgb(132, 158, 168);
+            b.Box(-.34, -.34, .34, .34, 0, h, brick, roof);
+            b.Box(.16, -.10, .28, .02, h, h + .55, smokestack, MeshPrimitives.Shade(smokestack, 1.15));
+            b.Quad(new(-.10, .02, .341), new(.10, .02, .341), new(.10, .26, .341), new(-.10, .26, .341), door);
+            b.Box(-.30, -.05, .12, .05, h + .01, h + .12, glass, MeshPrimitives.Shade(glass, 1.2));
+        }
+        else if (kind == BuildingKind.AutoPlant)
+        {
+            var body = Color.FromRgb(198, 204, 198);
+            var vent = Color.FromRgb(112, 132, 140);
+            var door = Color.FromRgb(84, 92, 100);
+            var silo = Color.FromRgb(178, 182, 176);
+            b.Box(-.40, -.30, .40, .30, 0, h * .7, body, roof);
+            b.Box(-.10, -.10, .02, .02, h * .7, h * .7 + .42, vent, MeshPrimitives.Shade(vent, 1.15));
+            b.Quad(new(-.12, .02, .301), new(.12, .02, .301), new(.12, .22, .301), new(-.12, .22, .301), door);
+            b.Cone(.24, .18, h * .7, .12, .40, silo, 10);
+        }
+        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
+        {
+            // Стандартное поведение для остальных зданий
+            b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
+        }
         var window = Color.FromRgb(83, 119, 129);
         for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
             {
@@ -250,6 +277,19 @@ public sealed partial class TerrainMeshScene
         if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
             b.Quad(new(-.05, 0, .342), new(.05, 0, .342), new(.05, .19, .342), new(-.05, .19, .342), Color.FromRgb(106, 95, 79));
         return b.Finish();
+    }
+    public void RefreshNatureObjects()
+    {
+        if (Field == null || visible.Count == 0)
+            return;
+
+        foreach (var patch in visible)
+        {
+            var cached = decorations.GetOrCreateValue(patch);
+            cached.Nature = null;
+        }
+
+        RebuildNature();
     }
     public void RefreshCity(Guid? selectedResident, IReadOnlyList<RoadCell>? route)
     {
@@ -472,7 +512,254 @@ public sealed partial class TerrainMeshScene
             }
             group.Children.Add(cached.Nature);
         }
+        var placedObjects = new MeshPrimitives();
+
+
+        // Парки
+        foreach (var park in world.Parks)
+        {
+            Drape(
+                placedObjects,
+                park.X,
+                park.Y,
+                park.X + park.Width,
+                park.Y + park.Height,
+                Color.FromRgb(91, 145, 75),
+                0.025);
+        }
+
+        // Велодорожки
+        foreach (var path in world.BicyclePaths)
+        {
+            double roadWidth = 0.25;
+
+            double x1 = path.X;
+            double y1 = path.Y;
+            double x2 = path.X + path.Width;
+            double y2 = path.Y + path.Height;
+
+            if (path.IsHorizontal)
+            {
+                double centerY = path.Y + path.Height / 2.0;
+                y1 = centerY - roadWidth / 2.0;
+                y2 = centerY + roadWidth / 2.0;
+            }
+            else
+            {
+                double centerX = path.X + path.Width / 2.0;
+                x1 = centerX - roadWidth / 2.0;
+                x2 = centerX + roadWidth / 2.0;
+            }
+
+            // Основное покрытие
+            Drape(
+                placedObjects,
+                x1, y1, x2, y2,
+                Color.FromRgb(220, 75, 45),
+                0.035);
+
+            // Пунктирная разметка
+            double dashLength = 0.25;
+            double dashGap = 0.20;
+            double lineWidth = 0.025;
+
+            if (path.IsHorizontal)
+            {
+                double centerY = path.Y + path.Height / 2.0;
+
+                for (double x = path.X + 0.1;
+                     x < path.X + path.Width - 0.05;
+                     x += dashLength + dashGap)
+                {
+                    double endX = Math.Min(x + dashLength, path.X + path.Width - 0.05);
+
+                    Drape(
+                        placedObjects,
+                        x,
+                        centerY - lineWidth / 2,
+                        endX,
+                        centerY + lineWidth / 2,
+                        Color.FromRgb(255, 240, 220),
+                        0.045);
+                }
+            }
+            else
+            {
+                double centerX = path.X + path.Width / 2.0;
+
+                for (double y = path.Y + 0.1;
+                     y < path.Y + path.Height - 0.05;
+                     y += dashLength + dashGap)
+                {
+                    double endY = Math.Min(y + dashLength, path.Y + path.Height - 0.05);
+
+                    Drape(
+                        placedObjects,
+                        centerX - lineWidth / 2,
+                        y,
+                        centerX + lineWidth / 2,
+                        endY,
+                        Color.FromRgb(255, 240, 220),
+                        0.045);
+                }
+            }
+        }
+
+        // Озеленение
+        foreach (var greenery in world.GreeneryAreas)
+        {
+            Drape(
+                placedObjects,
+                greenery.X,
+                greenery.Y,
+                greenery.X + greenery.Width,
+                greenery.Y + greenery.Height,
+                Color.FromRgb(65, 165, 95),
+                0.035);
+        }
+
+        // Пруды
+        foreach (var pond in world.Ponds)
+        {
+            Drape(
+                placedObjects,
+                pond.X,
+                pond.Y,
+                pond.X + pond.Width,
+                pond.Y + pond.Height,
+                Color.FromRgb(65, 155, 205),
+                0.04);
+        }
+
+        // Посаженные пользователем деревья
+        foreach (var tree in world.PlacedTrees)
+        {
+            double px = tree.X + 0.5;
+            double pz = tree.Y + 0.5;
+            double h = SurfaceHeight(px, pz);
+
+            // Ствол
+            double trunkHeight = 0.35;
+            double trunkWidth = 0.035;
+
+            placedObjects.Box(
+                px - trunkWidth,
+                pz - trunkWidth,
+                px + trunkWidth,
+                pz + trunkWidth,
+                h,
+                h + trunkHeight,
+                Color.FromRgb(116, 85, 55),
+                Color.FromRgb(116, 85, 55));
+
+            switch (tree.Type)
+            {
+                case TreeModelType.Spruce:
+                    // Ель — коническая крона
+                    placedObjects.Cone(
+                        px, pz,
+                        h + trunkHeight,
+                        0.25,
+                        0.65,
+                        Color.FromRgb(55, 115, 75),
+                        8);
+                    break;
+
+                case TreeModelType.Deciduous:
+                    // Лиственное дерево — широкая крона
+                    placedObjects.Cone(
+                        px, pz,
+                        h + trunkHeight,
+                        0.32,
+                        0.45,
+                        Color.FromRgb(75, 145, 75),
+                        12);
+                    break;
+
+                case TreeModelType.Poplar:
+                    // Тополь — высокая узкая крона
+                    placedObjects.Cone(
+                        px, pz,
+                        h + trunkHeight,
+                        0.14,
+                        0.85,
+                        Color.FromRgb(65, 125, 80),
+                        8);
+                    break;
+            }
+        }
+
+        group.Children.Add(placedObjects.Finish());
         group.Freeze(); natureVisual.Content = group;
+        RebuildResources();
+    }
+    private void RebuildResources()
+    {
+        if (!resourcesVisible)
+        {
+            resourceVisual.Content = null;
+            return;
+        }
+        var group = new Model3DGroup();
+
+        var deposits = world.ResourceDeposits.ToDictionary(
+            deposit => deposit.Id);
+
+        foreach (var patch in visible)
+        {
+            var cached = decorations.GetOrCreateValue(patch);
+
+            if (cached.Resources == null)
+            {
+                var batch = new MeshPrimitives();
+
+                foreach (var face in patch.Mesh.Faces)
+                {
+                    double x = (face.A.X + face.B.X + face.C.X) / 3;
+                    double y = (face.A.Y + face.B.Y + face.C.Y) / 3;
+
+                    var cell = Field.Cell(x, y);
+
+                    if (cell.ResourceDepositId == 0 ||
+                        !deposits.TryGetValue(cell.ResourceDepositId, out var deposit))
+                        continue;
+
+                    Color resourceColor = deposit.Type switch
+                    {
+                        ResourceType.Stone => Color.FromRgb(125, 130, 135),
+                        ResourceType.Iron => Color.FromRgb(165, 85, 65),
+                        ResourceType.Copper => Color.FromRgb(205, 125, 65),
+                        ResourceType.Oil => Color.FromRgb(65, 60, 55),
+                        ResourceType.Gas => Color.FromRgb(135, 95, 175),
+                        ResourceType.Coal => Color.FromRgb(75, 75, 75),
+                        _ => Colors.Transparent
+                    };
+
+                    if (resourceColor == Colors.Transparent)
+                        continue;
+
+                    var terrainColor = Field.MaterialAt(x, y);
+
+                    Color finalColor = Color.FromRgb(
+                        (byte)(terrainColor.R * 0.45 + resourceColor.R * 0.55),
+                        (byte)(terrainColor.G * 0.45 + resourceColor.G * 0.55),
+                        (byte)(terrainColor.B * 0.45 + resourceColor.B * 0.55));
+
+                    batch.Triangle(
+                        Convert(face.A, 0.012),
+                        Convert(face.B, 0.012),
+                        Convert(face.C, 0.012),
+                        finalColor);
+                }
+
+                cached.Resources = batch.Finish();
+            }
+
+            group.Children.Add(cached.Resources);
+        }
+
+        group.Freeze();
+        resourceVisual.Content = group;
     }
     private void RebuildOverlay()
     {

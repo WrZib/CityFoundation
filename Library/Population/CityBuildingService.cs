@@ -1,5 +1,6 @@
 using Library.Construction;
 using Library.Education;
+using Library.Finance;
 using Library.Healthcare;
 using Library.Integration;
 using Library.Models;
@@ -14,6 +15,24 @@ namespace Library.Population;
 public sealed class CityBuildingService
 {
     internal const int WorkplaceCapacity = 20;
+    private static decimal GetBuildingCost(BuildingKind kind)
+    {
+        return kind switch
+        {
+            BuildingKind.Home => 10_000m,
+            BuildingKind.Workplace => 15_000m,
+            BuildingKind.School => 25_000m,
+            BuildingKind.College => 40_000m,
+            BuildingKind.University => 60_000m,
+            BuildingKind.BusStop => 2_000m,
+            BuildingKind.TransitControlCenter => 30_000m,
+            BuildingKind.Seaport => 80_000m,
+            BuildingKind.Airport => 100_000m,
+            BuildingKind.FactoryWorkshop => 25_000m,
+            BuildingKind.AutoPlant => 60_000m,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
     public CityBuilding PlaceHome(World world, RoadCell cell, HousingType type, int floors)
     {
         var housing = new HousingDetails { Type = type, Floors = floors, BuiltOn = world.Clock.Now, LastWearUpdate = world.Clock.Now };
@@ -28,6 +47,11 @@ public sealed class CityBuildingService
     internal CityBuilding Place(World world, RoadCell cell, BuildingKind kind, string? name)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        decimal cost = GetBuildingCost(kind);
+
+        if (world.City.Finance.Balance < cost)
+            throw new InvalidOperationException(
+                $"Недостаточно средств. Строительство стоит {cost}, доступно {world.City.Finance.Balance}.");
         var terrainFailure = new RoadConstructionService(world).CheckTerrain(cell);
         if (terrainFailure != null) throw new InvalidOperationException(terrainFailure.Message);
         if (world.RoadNetwork.Roads.ContainsKey(cell)) throw new InvalidOperationException("Клетка занята дорогой. Здание нужно поставить в свободной клетке сбоку от дороги.");
@@ -44,15 +68,36 @@ public sealed class CityBuildingService
         {
             Id = world.City.NewId(), Kind = kind, Cell = cell, Entrance = entrance.Value,
             Name = name ?? $"{Title(kind)} {world.City.Buildings.Count + 1}",
-            Capacity = kind == BuildingKind.Home ? 8 : kind == BuildingKind.Workplace ? WorkplaceCapacity : 30,
-            RequiredEducation = kind is BuildingKind.College or BuildingKind.University ? EducationLevel.Secondary : EducationLevel.None,
+            Capacity = kind switch
+            {
+                BuildingKind.Home => 8,
+                BuildingKind.Workplace => 20,
+                BuildingKind.FactoryWorkshop => 30,
+                BuildingKind.AutoPlant => 100,
+                _ => 30
+            },
+            RequiredEducation = kind switch
+            {
+                BuildingKind.College or BuildingKind.University => EducationLevel.Secondary,
+                BuildingKind.AutoPlant => EducationLevel.Secondary,
+                _ => EducationLevel.None
+            },
             AwardedEducation = kind switch { BuildingKind.School => EducationLevel.Secondary,
                 BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
             StudyDaysRequired = kind switch { BuildingKind.College => 360, BuildingKind.University => 720, _ => 180 }
         };
         if (kind == BuildingKind.Airport) building.Capacity = ScheduledTransportService.PlaneCapacity;
         if (kind == BuildingKind.Seaport) building.Capacity = ScheduledTransportService.ShipCapacity;
-        world.City.Buildings.Add(building); world.City.Revision++;
+        world.City.Buildings.Add(building);
+        world.City.Revision++;
+
+        var financeService = new FinanceService();
+        financeService.AddExpense(
+            world.City.Finance,
+            cost,
+            $"Строительство: {building.Name}",
+            world.Clock.Now);
+
         world.City.Log(world.Clock.Now, $"Построено: {building.Name}.");
         return building;
     }
@@ -88,7 +133,10 @@ public sealed class CityBuildingService
         BuildingKind.Home => "Дом", BuildingKind.Workplace => "Предприятие", BuildingKind.School => "Школа",
         BuildingKind.College => "Колледж", BuildingKind.University => "Университет",
         BuildingKind.Airport => "Аэропорт", BuildingKind.Seaport => "Морской порт", BuildingKind.BusStop => "Автобусная остановка",
-        BuildingKind.TransitControlCenter => "Управление общественного транспорта", _ => "Здание"
+        BuildingKind.TransitControlCenter => "Управление общественного транспорта",
+        BuildingKind.FactoryWorkshop => "Цех завода",
+        BuildingKind.AutoPlant => "Автозавод",
+        _ => "Здание"
     };
 
     public static CityBuilding? Find(World world, Guid? id)

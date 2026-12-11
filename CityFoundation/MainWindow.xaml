@@ -248,33 +248,146 @@
             <Border VerticalAlignment="Top" Margin="355,50,210,0" Background="{StaticResource HudPanelBrush}" CornerRadius="6" Padding="10,7">
                 <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
             </Border>
+            <!-- ЛЕГЕНДА ПРИРОДНЫХ РЕСУРСОВ -->
+            <Border x:Name="ResourcesLegend"
+        HorizontalAlignment="Right"
+        VerticalAlignment="Bottom"
+        Margin="0,0,15,125"
+        Width="210"
+        Padding="14"
+        Background="{StaticResource HudPanelBrush}"
+        BorderBrush="{StaticResource BorderBrush}"
+        BorderThickness="1"
+        CornerRadius="8"
+        Visibility="Collapsed">
+
+                <StackPanel>
+                    <TextBlock Text="ПРИРОДНЫЕ РЕСУРСЫ"
+                   Foreground="{StaticResource TextPrimaryBrush}"
+                   FontWeight="Bold"
+                   FontSize="13"
+                   Margin="0,0,0,10"/>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                        <Rectangle Width="16" Height="16" Fill="#7D8287" RadiusX="3" RadiusY="3"/>
+                        <TextBlock Text="  Камень" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                        <Rectangle Width="16" Height="16" Fill="#A55541" RadiusX="3" RadiusY="3"/>
+                        <TextBlock Text="  Железо" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                        <Rectangle Width="16" Height="16" Fill="#CD7D41" RadiusX="3" RadiusY="3"/>
+                        <TextBlock Text="  Медь" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                        <Rectangle Width="16" Height="16" Fill="#413C37" RadiusX="3" RadiusY="3"/>
+                        <TextBlock Text="  Нефть" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                        <Rectangle Width="16" Height="16" Fill="#875FAF" RadiusX="3" RadiusY="3"/>
+                        <TextBlock Text="  Природный газ" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
 
             <!-- РЕСУРСЫ -->
             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,50,15,0">
-                <Border Background="{StaticResource HudPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="15,10" Margin="0,0,0,10" Width="180">
+
+                <!-- БАЛАНС ГОРОДА -->
+                <Border Background="{StaticResource HudPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="15,10"
+            Margin="0,0,0,10"
+            Width="180">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" Opacity="0.4" BlurRadius="12" ShadowDepth="3"/>
+                        <DropShadowEffect Color="Black" Opacity="0.4"
+                              BlurRadius="12" ShadowDepth="3"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="ЗДАНИЯ" Foreground="{StaticResource TextMutedBrush}" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBlock Text="{Binding BuildingCount}" Foreground="{StaticResource TextPrimaryBrush}" FontSize="22" FontWeight="Bold"/>
+                        <TextBlock Text="БАЛАНС ГОРОДА"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding BalanceText}"
+                       Foreground="#22C55E"
+                       FontSize="22"
+                       FontWeight="Bold"/>
                     </StackPanel>
                 </Border>
 
-                <Border Background="{StaticResource HudPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="15,10" Width="180">
+                <!-- ЗДАНИЯ -->
+                <Border Background="{StaticResource HudPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="15,10"
+            Margin="0,0,0,10"
+            Width="180">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" Opacity="0.4" BlurRadius="12" ShadowDepth="3"/>
+                        <DropShadowEffect Color="Black" Opacity="0.4"
+                              BlurRadius="12" ShadowDepth="3"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="НАСЕЛЕНИЕ" Foreground="{StaticResource TextMutedBrush}" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBlock x:Name="PopulationText" Text="{Binding PopulationCount}" Foreground="{StaticResource TextPrimaryBrush}" FontSize="22" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding EmploymentSummary}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,7,0,0"/>
-                        <TextBlock Text="{Binding EducationSummary}" Foreground="{StaticResource TextPrimaryBrush}"/>
-                        <TextBlock Text="{Binding DemographySummary}" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,7,0,0"/>
-                        <TextBlock Text="{Binding TrafficSummary}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,7,0,0"/>
+                        <TextBlock Text="ЗДАНИЯ"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding BuildingCount}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       FontSize="22"
+                       FontWeight="Bold"/>
                     </StackPanel>
                 </Border>
+
+                <!-- НАСЕЛЕНИЕ -->
+                <Border Background="{StaticResource HudPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="15,10"
+            Width="180">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" Opacity="0.4"
+                              BlurRadius="12" ShadowDepth="3"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <TextBlock Text="НАСЕЛЕНИЕ"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Margin="0,0,0,4"/>
+                        <TextBlock x:Name="PopulationText"
+                       Text="{Binding PopulationCount}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       FontSize="22"
+                       FontWeight="Bold"/>
+                        <TextBlock Text="{Binding EmploymentSummary}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       Margin="0,7,0,0"/>
+                        <TextBlock Text="{Binding EducationSummary}"
+                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding DemographySummary}"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,7,0,0"/>
+                        <TextBlock Text="{Binding TrafficSummary}"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       Margin="0,7,0,0"/>
+                    </StackPanel>
+                </Border>
+
             </StackPanel>
+
 
             <!-- НИЖНЯЯ КОНСОЛЬ -->
             <StackPanel x:Name="GameToolbar" SizeChanged="ToolbarSizeChanged" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,15">
@@ -318,6 +431,7 @@
                         <Border Grid.Column="1" Width="1" Background="{StaticResource BorderBrush}" Margin="10,4,10,4"/>
 
                         <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                            <Button Content="Добыча ресурсов" Tag="Extraction" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Дороги"          Tag="Roads"      Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Жильё"           Tag="Housing"    Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Промышленность"  Tag="Industry"   Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>

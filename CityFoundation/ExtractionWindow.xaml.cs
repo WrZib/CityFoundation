@@ -1,14 +1,12 @@
 ﻿using System.Windows;
-using CityFoundation.ViewModels;
-using Library.Mining;
 
 namespace CityFoundation;
 
 public partial class ExtractionWindow : Window
 {
-    public ExtractionWindow(ResourceExtractionSystem system)
+    // Конструктор без параметров — DataContext устанавливается извне
+    public ExtractionWindow()
     {
         InitializeComponent();
-        DataContext = new ExtractionViewModel(system);
     }
 }
