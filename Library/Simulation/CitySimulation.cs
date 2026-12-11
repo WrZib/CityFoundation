@@ -1,10 +1,11 @@
+using Library.FireService;
+using Library.Industry;
+using Library.Mining;
 using Library.Models;
+using Library.Pedestrian;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
-using Library.Industry;
-using Library.Pedestrian;
-using Library.Mining;
 
 namespace Library.Simulation;
 
@@ -28,6 +29,7 @@ public static class CitySimulation
         engine.AddSystem(new ScheduledTransportSystem());
         engine.AddSystem(new TextileProductionSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
+        engine.AddSystem(new FireSimulationSystem());
         return engine;
     }
 }
