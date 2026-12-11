@@ -31,6 +31,7 @@ public static class CitySimulation
         engine.AddSystem(new TextileProductionSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
         engine.AddSystem(new FinanceSystem());
+        engine.AddSystem(new AutoPlantSystem());
         return engine;
     }
 }
