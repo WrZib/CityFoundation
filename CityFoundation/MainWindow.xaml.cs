@@ -979,6 +979,7 @@ public partial class MainWindow : Window
         educationCard = new EducationFacilityCardWindow(this, cardVm);
         educationCard.Closed += (_, _) => educationCard = null;
         educationCard.Show();
+    }
     private void OpenFireStationList()
     {
         if (!viewModel.EnsureReady("Пожарные службы")) return;
