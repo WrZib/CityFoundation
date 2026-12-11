@@ -19,9 +19,11 @@ namespace CityFoundation
     /// </summary>
     public partial class EducationFacilityCardWindow : Window
     {
-        public EducationFacilityCardWindow()
+        public EducationFacilityCardWindow(Window owner, CityFoundation.ViewModels.Education.EducationFacilityCardViewModel vm)
         {
             InitializeComponent();
+            Owner = owner;
+            DataContext = vm;
         }
     }
 }

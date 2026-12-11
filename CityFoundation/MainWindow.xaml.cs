@@ -18,6 +18,7 @@ using System.Windows.Threading;
 using Library.Population;
 using Library.Textile;
 using Library.Healthcare;
+using Library.Education;
 using Library.Industry;
 using System.Windows.Media;
 
@@ -325,6 +326,7 @@ public partial class MainWindow : Window
         "EDU_School" => "Школа",
         "EDU_College" => "Колледж",
         "EDU_University" => "Университет",
+        "EDU_List" => "Список учебных заведений",
         "MED_Clinic" => "Поликлиника",
         "MED_Hospital" => "Городская больница",
         "MED_PrivateHospital" => "Частная больница",
@@ -370,6 +372,7 @@ public partial class MainWindow : Window
         if (_activeTool == "EDU_School") { renderer?.SetMapTool(viewModel.PlaceSchool, groundPlacement: true); viewModel.Status = "Выберите клетку для школы."; return; }
         if (_activeTool == "EDU_College") { renderer?.SetMapTool(viewModel.PlaceCollege, groundPlacement: true); viewModel.Status = "Выберите клетку для колледжа."; return; }
         if (_activeTool == "EDU_University") { renderer?.SetMapTool(viewModel.PlaceUniversity, groundPlacement: true); viewModel.Status = "Выберите клетку для университета."; return; }
+        if (_activeTool == "EDU_List") { OpenEducationList(); return; }
 
         if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
         {
@@ -447,6 +450,7 @@ public partial class MainWindow : Window
                  viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id)) OpenIndustryFacilityCard(id);
         else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
         else if (MedicalFacilityService.Find(viewModel.World!, id) != null) OpenMedicalCard(id);
+        else if (EducationFacilityService.Find(viewModel.World!, id) != null) OpenEducationCard(id);
         else OpenHousingCard(id);
     }
 
@@ -686,6 +690,57 @@ public partial class MainWindow : Window
         medicalCard.Show();
     }
 
+    private EducationFacilityListWindow? educationList;
+    private EducationFacilityCardWindow? educationCard;
+
+    private void OpenEducationList()
+    {
+        if (!viewModel.EnsureReady("Учебные заведения")) return;
+        if (educationList != null)
+        {
+            if (!educationList.IsVisible) educationList.Show();
+            educationList.Activate();
+            return;
+        }
+
+        var listVm = new CityFoundation.ViewModels.Education.EducationFacilityListViewModel(
+            viewModel,
+            OpenEducationCard,
+            id =>
+            {
+                var b = viewModel.World?.City.Buildings.FirstOrDefault(x => x.Id == id);
+                if (b != null)
+                {
+                    renderer?.FocusPosition(MapPosition.Center(b.Cell));
+                    educationList?.Hide();
+                    Activate();
+                }
+            }
+        );
+
+        educationList = new EducationFacilityListWindow(this, listVm);
+        educationList.Closed += (_, _) => educationList = null;
+        educationList.Show();
+    }
+
+    private void OpenEducationCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка учебного заведения")) return;
+
+        if (educationCard?.DataContext is CityFoundation.ViewModels.Education.EducationFacilityCardViewModel current && current.BuildingId == id)
+        {
+            educationCard.Activate();
+            return;
+        }
+
+        educationCard?.Close();
+        var cardVm = new CityFoundation.ViewModels.Education.EducationFacilityCardViewModel(viewModel, id);
+
+        educationCard = new EducationFacilityCardWindow(this, cardVm);
+        educationCard.Closed += (_, _) => educationCard = null;
+        educationCard.Show();
+    }
+
     private void ConfirmBuildingRemoval(RoadCell cell)
     {
         if (!viewModel.EnsureReady("Снос здания")) return;
@@ -748,7 +803,7 @@ public partial class MainWindow : Window
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
-        "Services" => new[] { "EDU_School", "EDU_College", "EDU_University", "MED_Clinic", "MED_Hospital",
+        "Services" => new[] { "EDU_School", "EDU_College", "EDU_University", "EDU_List", "MED_Clinic", "MED_Hospital",
             "MED_PrivateHospital", "MED_Center", "MED_List", "BUILD_Erase" },
         "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },

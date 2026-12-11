@@ -59,7 +59,8 @@ namespace Library.Healthcare
                         [MedicalSpecialization.Cardiologist] = 1,
                         [MedicalSpecialization.Neurologist] = 1,
                         [MedicalSpecialization.Traumatologist] = 1,
-                        [MedicalSpecialization.Anesthesiologist] = 1
+                        [MedicalSpecialization.Anesthesiologist] = 1,
+                        [MedicalSpecialization.Paramedic] = 2
                     },
                     new Dictionary<AmbulanceKind, int>
                     {
@@ -75,6 +76,7 @@ namespace Library.Healthcare
                     {
                         [MedicalSpecialization.Therapist] = 3,
                         [MedicalSpecialization.Surgeon] = 3,
+                        [MedicalSpecialization.Paramedic] = 1
                     },
                     new Dictionary<AmbulanceKind, int>()
                     {

@@ -46,7 +46,7 @@ public sealed class CityBuildingService
             RequiredEducation = kind is BuildingKind.College or BuildingKind.University ? EducationLevel.Secondary : EducationLevel.None,
             AwardedEducation = kind switch { BuildingKind.School => EducationLevel.Secondary,
                 BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
-            StudyDaysRequired = kind switch { BuildingKind.College => 360, BuildingKind.University => 720, _ => 180 }
+            StudyDaysRequired = kind switch { BuildingKind.College => 180, BuildingKind.University => 360, _ => 180 }
         };
         if (kind == BuildingKind.Airport) building.Capacity = ScheduledTransportService.PlaneCapacity;
         if (kind == BuildingKind.Seaport) building.Capacity = ScheduledTransportService.ShipCapacity;

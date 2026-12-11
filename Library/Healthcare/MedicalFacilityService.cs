@@ -53,10 +53,35 @@ public sealed class MedicalFacilityService
         var result = new List<PersonnelService.MedicalStaffSpec>();
         foreach (var (spec, count) in profile.Specializations)
         {
-            var dept = HealthcareCatalog.Department(spec);
+            string deptName = spec switch
+            {
+                MedicalSpecialization.Therapist => "Терапия",
+                MedicalSpecialization.Pediatrician => "Педиатрия",
+                MedicalSpecialization.Surgeon => "Хирургия",
+                MedicalSpecialization.Cardiologist => "Кардиология",
+                MedicalSpecialization.Neurologist => "Неврология",
+                MedicalSpecialization.Traumatologist => "Травматология",
+                MedicalSpecialization.Anesthesiologist => "Реанимация",
+                MedicalSpecialization.Paramedic => "Скорая помощь",
+                _ => "Прочее"
+            };
+
+            string jobName = spec switch
+            {
+                MedicalSpecialization.Therapist => "Терапевт",
+                MedicalSpecialization.Pediatrician => "Педиатр",
+                MedicalSpecialization.Surgeon => "Хирург",
+                MedicalSpecialization.Cardiologist => "Кардиолог",
+                MedicalSpecialization.Neurologist => "Невролог",
+                MedicalSpecialization.Traumatologist => "Травматолог",
+                MedicalSpecialization.Anesthesiologist => "Анестезиолог",
+                MedicalSpecialization.Paramedic => "Фельдшер",
+                _ => "Врач"
+            };
+
             result.Add(new PersonnelService.MedicalStaffSpec(
-                DivisionName: dept.ToString(),
-                JobName: HealthcareCatalog.SpecializationName(spec),
+                DivisionName: deptName,
+                JobName: jobName,
                 Role: MapRole(spec),
                 Education: spec == MedicalSpecialization.Paramedic ? EducationLevel.Vocational : EducationLevel.Higher,
                 Count: count));

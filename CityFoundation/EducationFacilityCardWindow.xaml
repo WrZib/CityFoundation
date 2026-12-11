@@ -12,7 +12,6 @@
             <WrapPanel>
                 <TextBlock Text="{Binding Summary}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"
                            VerticalAlignment="Center" Margin="0,0,14,0"/>
-                <Button Content="Кадровая политика" Command="{Binding PersonnelCommand}"/>
             </WrapPanel>
         </StackPanel>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notice}" Style="{StaticResource ModuleNotice}"/>
@@ -50,9 +49,6 @@
                                      Foreground="{StaticResource ModuleAccent}" AutomationProperties.Name="Заполненность мест"/>
                         <TextBlock Text="{Binding OccupancyLabel}" Foreground="{StaticResource ModuleMuted}" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <WrapPanel Grid.Row="3">
-                        <Button Content="Открыть / закрыть" Command="{Binding ToggleCommand}" CommandParameter="Toggle"/>
-                    </WrapPanel>
                 </Grid>
             </TabItem>
             <TabItem Header="Ученики">
@@ -62,7 +58,7 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <TextBlock Text="Список учащихся" Style="{StaticResource ModuleLabel}"/>
-                    <DataGrid Grid.Row="1" ItemsSource="{Binding Students}" AutomationProperties.Name="Ученики">
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding StudentList}" AutomationProperties.Name="Ученики">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Житель" Width="*" Binding="{Binding Name}"/>
                             <DataGridTextColumn Header="Возраст" Width="90" Binding="{Binding Age}"/>

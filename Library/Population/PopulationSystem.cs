@@ -95,6 +95,7 @@ public sealed class PopulationSystem : ISimulationSystem
                         PersonnelService.Release(world, person, "Зачисление на обучение", staffing);
                     }
                     person.Education.SchoolId = choice.Id; person.Education.StudyDays = 0;
+                    Education.EducationFacilityService.RegisterEnrollment(world, choice.Id, person.Name);
                     occupiedSchools[choice.Id] = occupiedSchools.GetValueOrDefault(choice.Id) + 1;
                     city.Log(world.Clock.Now, $"{person.Name}: зачисление в {choice.Name}.");
                 }
@@ -235,7 +236,17 @@ public sealed class PopulationSystem : ISimulationSystem
             var school = CityBuildingService.Find(world, siteId)!;
             if (person.Education.StudyDays >= school.StudyDaysRequired)
             {
+                Education.EducationFacilityService.RegisterGraduate(world, school.Id, person.Name);
                 person.Education.Level = school.AwardedEducation; person.Education.SchoolId = null;
+                if (person.Education.Level is EducationLevel.Secondary or EducationLevel.Vocational &&
+                    person.AgeAt(world.Clock.Now) < 25 && world.City.RandomDouble() < 0.75)
+                {
+                    person.PursueHigherEducation = true;
+                }
+                else
+                {
+                    person.PursueHigherEducation = false;
+                }
                 world.City.Revision++; world.City.Log(world.Clock.Now, $"{person.Name} завершил обучение в {school.Name}.");
             }
         }

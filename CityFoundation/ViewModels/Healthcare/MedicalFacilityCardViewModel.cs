@@ -152,7 +152,24 @@ public sealed class MedicalFacilityCardViewModel : ModuleViewModel
                 CrewStatus.CrewReturn => "Возвращается",
                 _ => crew.Status.ToString()
             };
-            Crews.Add(new CrewRow(crew.Id, $"Бригада {crew.Kind}", status, vehicle?.Id.ToString().Substring(0, 4) ?? "—", crew.CurrentCallId?.ToString().Substring(0, 4) ?? "—"));
+
+            // Переводим тип машины на русский
+            string kindLabel = crew.Kind switch
+            {
+                AmbulanceKind.Basic => "Простая",
+                AmbulanceKind.Emergency => "Экстренная",
+                AmbulanceKind.Resuscitation => "Реанимация",
+                _ => crew.Kind.ToString()
+            };
+
+            Crews.Add(new CrewRow(
+                Id: crew.Id,
+                Name: $"Бригада {Crews.Count + 1}",
+                KindLabel: kindLabel,
+                StatusLabel: status,
+                Vehicle: vehicle?.Id.ToString().Substring(0, 4) ?? "—",
+                CallLabel: crew.CurrentCallId?.ToString().Substring(0, 4) ?? "—"
+            ));
         }
 
         // 5. История
@@ -181,5 +198,5 @@ public sealed class MedicalFacilityCardViewModel : ModuleViewModel
 
 public sealed record DepartmentRow(string Name, string Specialization, int Staff, int Seats);
 public sealed record PatientRow(string Name, string StatusLabel, string Waiting, string Priority);
-public sealed record CrewRow(Guid Id, string Name, string StatusLabel, string Vehicle, string CallLabel);
+public sealed record CrewRow(Guid Id, string Name, string KindLabel, string StatusLabel, string Vehicle, string CallLabel);
 public sealed record HistoryRow(string Date, string Message);
