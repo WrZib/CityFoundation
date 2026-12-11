@@ -36,11 +36,11 @@
                   SelectionMode="Single" CanUserAddRows="False"
                   MouseDoubleClick="FacilitiesGrid_MouseDoubleClick">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Предприятие" Binding="{Binding Building}" Width="1.6*"/>
-                <DataGridTextColumn Header="Тип" Binding="{Binding Type}" Width="1.3*"/>
-                <DataGridTextColumn Header="Сотрудники" Binding="{Binding Workers}" Width="*"/>
-                <DataGridTextColumn Header="Выпущено" Binding="{Binding Produced}" Width="*"/>
-                <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="*"/>
+                <DataGridTextColumn Header="Предприятие" Binding="{Binding Building}" Width="260"/>
+                <DataGridTextColumn Header="Тип" Binding="{Binding Type}" Width="200"/>
+                <DataGridTextColumn Header="Сотрудники" Binding="{Binding Workers}" Width="150"/>
+                <DataGridTextColumn Header="Выпущено" Binding="{Binding Produced}" Width="150"/>
+                <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="180"/>
             </DataGrid.Columns>
         </DataGrid>
 
@@ -53,12 +53,12 @@
         <DataGrid x:Name="ProjectsGrid" Grid.Row="5" AutoGenerateColumns="False" IsReadOnly="True"
                   SelectionMode="Single" CanUserAddRows="False">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Проект" Binding="{Binding Name}" Width="1.3*"/>
-                <DataGridTextColumn Header="Тип" Binding="{Binding Type}" Width="1.2*"/>
-                <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="*"/>
-                <DataGridTextColumn Header="Работы" Binding="{Binding Progress}" Width="*"/>
-                <DataGridTextColumn Header="Материалы" Binding="{Binding Materials}" Width="1.5*"/>
-                <DataGridTextColumn Header="Доход" Binding="{Binding Reward}" Width="*"/>
+                <DataGridTextColumn Header="Проект" Binding="{Binding Name}" Width="190"/>
+                <DataGridTextColumn Header="Тип" Binding="{Binding Type}" Width="160"/>
+                <DataGridTextColumn Header="Статус" Binding="{Binding Status}" Width="110"/>
+                <DataGridTextColumn Header="Работы" Binding="{Binding Progress}" Width="110"/>
+                <DataGridTextColumn Header="Материалы" Binding="{Binding Materials}" Width="250"/>
+                <DataGridTextColumn Header="Доход" Binding="{Binding Reward}" Width="120"/>
             </DataGrid.Columns>
         </DataGrid>
 
