@@ -2,11 +2,10 @@ using Library.Finance;
 using Library.Industry;
 using Library.Mining;
 using Library.Models;
-using Library.Pedestrian;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
-using Library.Finance;
+
 
 namespace Library.Simulation;
 
@@ -15,8 +14,6 @@ public static class CitySimulation
     public static SimulationEngine Create(World world)
     {
         var engine = new SimulationEngine(world);
-        var pedestrianService = new PedestrianFlowService(world.PedestrianNetwork);
-        engine.AddSystem(pedestrianService);
         var extractionSystem = new ResourceExtractionSystem(world);
         world.ExtractionSystem = extractionSystem;
         var extractionProvider = new ExtractionSiteProvider(extractionSystem);

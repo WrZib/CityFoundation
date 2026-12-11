@@ -385,6 +385,7 @@
                         <Border Grid.Column="1" Width="1" Background="{StaticResource BorderBrush}" Margin="10,4,10,4"/>
 
                         <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                            <Button Content="Добыча ресурсов" Tag="Extraction" Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Дороги"          Tag="Roads"      Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Жильё"           Tag="Housing"    Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
                             <Button Content="Промышленность"  Tag="Industry"   Click="CategoryButton_Click" Style="{StaticResource CategoryButtonStyle}"/>
