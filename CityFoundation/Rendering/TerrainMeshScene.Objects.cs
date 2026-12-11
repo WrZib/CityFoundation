@@ -40,6 +40,7 @@ public sealed partial class TerrainMeshScene
         public Model3DGroup? Roads;
         public (long Roads, long City, bool Trees) NatureStamp = (-1, -1, false);
         public Model3DGroup? Nature;
+        public Model3DGroup? Resources;
     }
     private readonly ConditionalWeakTable<Patch, PatchDecoration> decorations = new();
     private readonly Dictionary<Guid, (double X, double Z, double Low, double High, BuildingAppearanceKey Appearance, bool Transparent, Model3DGroup Model, Rect3D Bounds)> buildingInstances = new();
@@ -582,6 +583,75 @@ public sealed partial class TerrainMeshScene
 
         group.Children.Add(placedObjects.Finish());
         group.Freeze(); natureVisual.Content = group;
+        RebuildResources();
+    }
+    private void RebuildResources()
+    {
+        if (!resourcesVisible)
+        {
+            resourceVisual.Content = null;
+            return;
+        }
+        var group = new Model3DGroup();
+
+        var deposits = world.ResourceDeposits.ToDictionary(
+            deposit => deposit.Id);
+
+        foreach (var patch in visible)
+        {
+            var cached = decorations.GetOrCreateValue(patch);
+
+            if (cached.Resources == null)
+            {
+                var batch = new MeshPrimitives();
+
+                foreach (var face in patch.Mesh.Faces)
+                {
+                    double x = (face.A.X + face.B.X + face.C.X) / 3;
+                    double y = (face.A.Y + face.B.Y + face.C.Y) / 3;
+
+                    var cell = Field.Cell(x, y);
+
+                    if (cell.ResourceDepositId == 0 ||
+                        !deposits.TryGetValue(cell.ResourceDepositId, out var deposit))
+                        continue;
+
+                    Color resourceColor = deposit.Type switch
+                    {
+                        ResourceType.Stone => Color.FromRgb(125, 130, 135),
+                        ResourceType.Iron => Color.FromRgb(165, 85, 65),
+                        ResourceType.Copper => Color.FromRgb(205, 125, 65),
+                        ResourceType.Oil => Color.FromRgb(65, 60, 55),
+                        ResourceType.Gas => Color.FromRgb(135, 95, 175),
+                        ResourceType.Coal => Color.FromRgb(75, 75, 75),
+                        _ => Colors.Transparent
+                    };
+
+                    if (resourceColor == Colors.Transparent)
+                        continue;
+
+                    var terrainColor = Field.MaterialAt(x, y);
+
+                    Color finalColor = Color.FromRgb(
+                        (byte)(terrainColor.R * 0.45 + resourceColor.R * 0.55),
+                        (byte)(terrainColor.G * 0.45 + resourceColor.G * 0.55),
+                        (byte)(terrainColor.B * 0.45 + resourceColor.B * 0.55));
+
+                    batch.Triangle(
+                        Convert(face.A, 0.012),
+                        Convert(face.B, 0.012),
+                        Convert(face.C, 0.012),
+                        finalColor);
+                }
+
+                cached.Resources = batch.Finish();
+            }
+
+            group.Children.Add(cached.Resources);
+        }
+
+        group.Freeze();
+        resourceVisual.Content = group;
     }
     private void RebuildOverlay()
     {

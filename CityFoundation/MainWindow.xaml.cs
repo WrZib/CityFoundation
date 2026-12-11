@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private string? _activeCategory;
     private string? _activeTool;
     private BudgetWindow? budgetWindow;
+    private bool resourcesVisible;
 
 
 
@@ -351,6 +352,7 @@ public partial class MainWindow : Window
         "EXT_Wood" => "Лесопилка",
         "EXT_Gas" => "Газовая скважина",
         "EXT_Remove" => "Снести предприятие",
+        "NAT_Resources" => "Природные ресурсы",
         _ => tool
     };
 
@@ -361,7 +363,23 @@ public partial class MainWindow : Window
         if (sender is not Button btn) return;
         _activeTool = btn.Tag?.ToString();
 
-        renderer?.ClearPaintBrush();   // сброс прошлого инструмента
+        renderer?.ClearPaintBrush();
+        if (_activeTool == "NAT_Resources")
+        {
+            resourcesVisible = !resourcesVisible;
+
+            renderer?.SetResourcesVisible(resourcesVisible);
+
+            ResourcesLegend.Visibility = resourcesVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+            viewModel.Status = resourcesVisible
+                ? "Отображаются природные ресурсы."
+                : "Отображение природных ресурсов выключено.";
+
+            return;
+        }
         if (_activeTool == "Бюджет")
         {
             OpenBudget();
@@ -852,7 +870,7 @@ public partial class MainWindow : Window
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
-        "Nature" => new[] { "Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь" },
+        "Nature" => new[] {"Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь", "NAT_Resources" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },

@@ -41,6 +41,10 @@ public class WorldMapRenderer : IDisposable
     public Task WaitForTerrainAsync() => meshScene?.WhenIdle ?? Task.CompletedTask;
     public async Task SetTerrainMeshModeAsync(bool enabled)
     { UseTerrainMesh = enabled; if (currentWorld != null) await SetWorldAsync(currentWorld); }
+    public void SetResourcesVisible(bool visible)
+    {
+        meshScene?.SetResourcesVisible(visible);
+    }
     public bool FocusHill()
     { if (meshScene == null) return false; meshScene.FocusHill(ViewportInsets); return true; }
     private Action<RoadCell>? mapAction;
