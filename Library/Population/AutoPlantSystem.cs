@@ -24,8 +24,10 @@ public sealed class AutoPlantSystem : ISimulationSystem
             .Where(r => r.IsAlive && r.OwnedVehicleId == null && r.AgeAt(world.Clock.Now) >= 18)
             .ToList();
 
-        if (candidates.Count == 0) return;
+        if (candidates.Count == 0) return; 
 
+
+        if (world.City.RandomDouble() > 0.40) return;
 
         int randomIndex = (int)(world.City.RandomDouble() * candidates.Count);
         var luckyResident = candidates[randomIndex];
@@ -42,6 +44,6 @@ public sealed class AutoPlantSystem : ISimulationSystem
         luckyResident.OwnedVehicleId = newCar.Id;
         world.City.Vehicles.Add(newCar);
 
-        world.City.Log(world.Clock.Now, $"Житель {luckyResident.Name} приобрёл автомобиль благодаря работе автозавода!");
+        world.City.Log(world.Clock.Now, $"Житель {luckyResident.Name} приобрёл автомобиль");
     }
 }
