@@ -66,8 +66,20 @@ public sealed class CityBuildingService
         {
             Id = world.City.NewId(), Kind = kind, Cell = cell, Entrance = entrance.Value,
             Name = name ?? $"{Title(kind)} {world.City.Buildings.Count + 1}",
-            Capacity = kind == BuildingKind.Home ? 8 : kind == BuildingKind.Workplace ? WorkplaceCapacity : 30,
-            RequiredEducation = kind is BuildingKind.College or BuildingKind.University ? EducationLevel.Secondary : EducationLevel.None,
+            Capacity = kind switch
+            {
+                BuildingKind.Home => 8,
+                BuildingKind.Workplace => 20,
+                BuildingKind.FactoryWorkshop => 30,
+                BuildingKind.AutoPlant => 100,
+                _ => 30
+            },
+            RequiredEducation = kind switch
+            {
+                BuildingKind.College or BuildingKind.University => EducationLevel.Secondary,
+                BuildingKind.AutoPlant => EducationLevel.Secondary,
+                _ => EducationLevel.None
+            },
             AwardedEducation = kind switch { BuildingKind.School => EducationLevel.Secondary,
                 BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
             StudyDaysRequired = kind switch { BuildingKind.College => 360, BuildingKind.University => 720, _ => 180 }
