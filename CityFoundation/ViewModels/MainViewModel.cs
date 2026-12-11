@@ -10,6 +10,7 @@ using Library.Population;
 using Library.Textile;
 using Library.Industry;
 using Library.Transport;
+using Library.FireService;
 
 namespace CityFoundation.ViewModels;
 
@@ -207,6 +208,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var name = CityBuildingService.Find(World!, factory.BuildingId)!.Name;
         Notifications.Information("Текстильная фабрика построена", $"{name}: три цеха и 12 штатных мест.");
     });
+
+    public void PlaceFireStation(RoadCell cell, FireStationType type) => RunCityAction("Строительство подразделения МЧС", () =>
+    {
+        var station = new FireStationService().Place(World!, cell, type);
+        var name = CityBuildingService.Find(World!, station.BuildingId)!.Name;
+        Notifications.Information("Подразделение МЧС построено", $"{name}: техники {station.CrewIds.Count}, штат {station.StaffCapacity}.");
+    });
+
     public Guid? PlaceIndustryProcessor(RoadCell cell, ResourceType resource, MaterialType output)
     {
         Guid? buildingId = null;
