@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Library.Commerce;
+using Library.ConstructionIndustry;
 using Library.Models;
 using CityFoundation.Rendering;
 using CityFoundation.ViewModels;
@@ -144,6 +145,9 @@ public partial class MainWindow : Window
         //закрываем окна коммерции при смене мира
         commerceWindow?.Close(); commerceWindow = null;
         commerceCard?.Close(); commerceCard = null;
+        //закрываем окна строительной промышленности при смене мира
+        constructionWindow?.Close(); constructionWindow = null;
+        constructionCard?.Close(); constructionCard = null;
         fireList?.Close(); fireList = null;
         fireCard?.Close(); fireCard = null;
         policeList?.Close(); policeList = null;
@@ -306,7 +310,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Commerce" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Commerce" or "ConstructionIndustry" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -351,6 +355,11 @@ public partial class MainWindow : Window
         "COM_Cafe" => "Построить кафе",
         "COM_Gas" => "Построить автозаправку",
         "COM_List" => "Список коммерческих объектов",
+        "CON_Cement" => "Цементный завод",
+        "CON_Concrete" => "Бетонный завод",
+        "CON_Brick" => "Кирпичный завод",
+        "CON_Company" => "Строительная организация",
+        "CON_List" => "Управление стройиндустрией",
         "EDU_School" => "Школа",
         "EDU_College" => "Колледж",
         "EDU_University" => "Университет",
@@ -465,6 +474,21 @@ public partial class MainWindow : Window
             };
             renderer?.SetMapTool(cell => viewModel.PlaceCommerceFacility(cell, commerceType), groundPlacement: true);
             viewModel.Status = "Выберите свободную клетку рядом с дорогой для коммерческого объекта.";
+            return;
+        }
+        //инструменты строительной промышленности
+        if (_activeTool == "CON_List") { OpenConstructionManager(); return; }
+        if (_activeTool is "CON_Cement" or "CON_Concrete" or "CON_Brick" or "CON_Company")
+        {
+            var constructionType = _activeTool switch
+            {
+                "CON_Concrete" => ConstructionFacilityType.ConcretePlant,
+                "CON_Brick" => ConstructionFacilityType.BrickFactory,
+                "CON_Company" => ConstructionFacilityType.ConstructionCompany,
+                _ => ConstructionFacilityType.CementPlant
+            };
+            renderer?.SetMapTool(cell => viewModel.PlaceConstructionFacility(cell, constructionType), groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку рядом с дорогой для предприятия стройиндустрии.";
             return;
         }
         if (_activeTool == "TEXTILE_Build")
@@ -685,6 +709,8 @@ public partial class MainWindow : Window
     private IndustryFacilityCardWindow? industryFacilityCard;
     private CommerceWindow? commerceWindow;
     private CommerceCardWindow? commerceCard;
+    private ConstructionWindow? constructionWindow;
+    private ConstructionFacilityCardWindow? constructionCard;
     private TerminalWindow? terminalWindow;
     private BusStopWindow? busStopWindow;
     private TransitControlWindow? transitControlWindow;
@@ -705,6 +731,8 @@ public partial class MainWindow : Window
         else if (PoliceFacilityService.Find(viewModel.World!, id) != null) OpenPoliceFacilityCard(id);
         //клик по коммерческому зданию открывает его карточку
         else if (CommerceService.Find(viewModel.World!, id) != null) OpenCommerceCard(id);
+        //клик по предприятию стройиндустрии открывает его карточку
+        else if (ConstructionIndustryService.Find(viewModel.World!, id) != null) OpenConstructionFacilityCard(id);
         else OpenHousingCard(id);
     }
 
@@ -873,6 +901,8 @@ public partial class MainWindow : Window
                     commerceWindow?.Show();
                     OpenCommerceCard(created);
                 }
+                //если построить не удалось, возвращаем окно управления
+                else commerceWindow?.Show();
             }, groundPlacement: true);
             viewModel.Status = "Выберите свободную клетку рядом с дорогой для коммерческого объекта.";
         }, OpenCommerceCard);
@@ -893,6 +923,55 @@ public partial class MainWindow : Window
         commerceCard = new CommerceCardWindow(this, viewModel, id);
         commerceCard.Closed += (_, _) => commerceCard = null;
         commerceCard.Show();
+    }
+
+    //открывает окно управления строительной промышленностью
+    private void OpenConstructionManager()
+    {
+        if (!viewModel.EnsureReady("Строительная промышленность")) return;
+        if (constructionWindow != null)
+        {
+            if (!constructionWindow.IsVisible) constructionWindow.Show();
+            constructionWindow.Activate();
+            return;
+        }
+        constructionWindow = new ConstructionWindow(this, viewModel.World!, type =>
+        {
+            constructionWindow?.Hide();
+            renderer?.SetMapTool(cell =>
+            {
+                var id = viewModel.PlaceConstructionFacility(cell, type);
+                if (id is Guid created)
+                {
+                    renderer?.ClearPaintBrush();
+                    constructionWindow?.Show();
+                    OpenConstructionFacilityCard(created);
+                }
+                //если построить не удалось, возвращаем окно управления
+                else constructionWindow?.Show();
+            }, groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку рядом с дорогой для предприятия стройиндустрии.";
+        },
+        type => viewModel.CreateConstructionProject(type),
+        id => viewModel.CancelConstructionProject(id),
+        OpenConstructionFacilityCard);
+        constructionWindow.Closed += (_, _) => constructionWindow = null;
+        constructionWindow.Show();
+    }
+
+    //открывает карточку предприятия строительной промышленности
+    private void OpenConstructionFacilityCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка предприятия стройиндустрии")) return;
+        if (ConstructionIndustryService.Find(viewModel.World!, id) == null)
+        {
+            viewModel.ReportFailure("Карточка предприятия", "Предприятие уже снесено.");
+            return;
+        }
+        constructionCard?.Close();
+        constructionCard = new ConstructionFacilityCardWindow(this, viewModel, id);
+        constructionCard.Closed += (_, _) => constructionCard = null;
+        constructionCard.Show();
     }
 
     private void OpenIndustryFacilityCard(Guid id)
@@ -1171,6 +1250,7 @@ public partial class MainWindow : Window
         "Housing" => "Жильё",
         "Industry" => "Промышленность",
         "Commerce" => "Коммерция",
+        "ConstructionIndustry" => "Строительная промышленность",
         "Utilities" => "ЖКХ",
         "Services" => "Службы",
         "Nature" => "Природа",
@@ -1188,6 +1268,8 @@ public partial class MainWindow : Window
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant" },
         //инструменты раздела коммерции
         "Commerce" => new[] { "COM_Shop", "COM_Cafe", "COM_Gas", "COM_List", "BUILD_Erase" },
+        //инструменты раздела строительной промышленности
+        "ConstructionIndustry" => new[] { "CON_Cement", "CON_Concrete", "CON_Brick", "CON_Company", "CON_List", "BUILD_Erase" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[]
         {

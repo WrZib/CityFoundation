@@ -22,7 +22,9 @@ public sealed class ActivitySiteRegistry
         .Where(b => b.Kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter)).Select(b =>
         new ActivitySite(b.Id, b.Name, b.Kind == BuildingKind.Home ? ActivitySiteKind.Home :
             b.Kind is BuildingKind.Workplace or BuildingKind.FactoryWorkshop or BuildingKind.AutoPlant or BuildingKind.MedicalHospital or BuildingKind.MedicalClinic
-                or BuildingKind.Shop or BuildingKind.Cafe or BuildingKind.GasStation ? ActivitySiteKind.Work : ActivitySiteKind.Education,
+                or BuildingKind.Shop or BuildingKind.Cafe or BuildingKind.GasStation
+                or BuildingKind.CementPlant or BuildingKind.ConcretePlant or BuildingKind.BrickFactory or BuildingKind.ConstructionCompany
+                ? ActivitySiteKind.Work : ActivitySiteKind.Education,
             b.Entrance, b.Capacity))
         .Concat(providers.SelectMany(p => p.GetSites(world))).DistinctBy(s => s.Id);
 

@@ -17,12 +17,20 @@ public static class StylizedArt
                 BuildingKind.School => Color.FromRgb(221, 196, 149), BuildingKind.MedicalClinic or BuildingKind.MedicalHospital => Color.FromRgb(200, 220, 230),
                 //цвета стен коммерческих зданий
                 BuildingKind.Shop => Color.FromRgb(234, 220, 190), BuildingKind.Cafe => Color.FromRgb(214, 192, 158),
-                BuildingKind.GasStation => Color.FromRgb(228, 224, 212), _ => Color.FromRgb(208, 202, 180) };
+                BuildingKind.GasStation => Color.FromRgb(228, 224, 212),
+                //цвета стен предприятий стройиндустрии
+                BuildingKind.CementPlant => Color.FromRgb(190, 190, 184), BuildingKind.ConcretePlant => Color.FromRgb(176, 182, 188),
+                BuildingKind.BrickFactory => Color.FromRgb(176, 108, 86), BuildingKind.ConstructionCompany => Color.FromRgb(214, 198, 160),
+                _ => Color.FromRgb(208, 202, 180) };
             var roof = kind switch { BuildingKind.Home => variant % 3 == 0 ? Color.FromRgb(137, 91, 76) : variant % 3 == 1 ? Color.FromRgb(102, 128, 120) : Color.FromRgb(164, 111, 79),
                 BuildingKind.Workplace => Color.FromRgb(104, 125, 126), BuildingKind.School => Color.FromRgb(134, 101, 81),
                 //цвета крыш коммерческих зданий
                 BuildingKind.Shop => Color.FromRgb(191, 86, 72), BuildingKind.Cafe => Color.FromRgb(124, 84, 58),
-                BuildingKind.GasStation => Color.FromRgb(196, 74, 66), _ => Color.FromRgb(109, 124, 146) };
+                BuildingKind.GasStation => Color.FromRgb(196, 74, 66),
+                //цвета крыш предприятий стройиндустрии
+                BuildingKind.CementPlant => Color.FromRgb(112, 122, 130), BuildingKind.ConcretePlant => Color.FromRgb(94, 108, 120),
+                BuildingKind.BrickFactory => Color.FromRgb(104, 82, 72), BuildingKind.ConstructionCompany => Color.FromRgb(84, 122, 140),
+                _ => Color.FromRgb(109, 124, 146) };
             double height = kind switch
             {
                 BuildingKind.Home => .38 + (variant % 2) * .18,
@@ -30,6 +38,10 @@ public static class StylizedArt
                 BuildingKind.Shop => .38,
                 BuildingKind.Cafe => .40,
                 BuildingKind.GasStation => .14,
+                BuildingKind.CementPlant => .50,
+                BuildingKind.ConcretePlant => .48,
+                BuildingKind.BrickFactory => .46,
+                BuildingKind.ConstructionCompany => .42,
                 _ => .67
             };
             if (housing != null) { height = .12 + housing.Floors * .30; wall = Shade(wall, 1 - housing.AppearanceStage * .13); }
@@ -96,6 +108,30 @@ public static class StylizedArt
                 Box(dc, .22, .18, .28, .24, .44, Color.FromRgb(186, 190, 194), Color.FromRgb(186, 190, 194));
                 Box(dc, -.34, -.30, .34, .30, .50, Color.FromRgb(196, 74, 66), Color.FromRgb(214, 96, 86), .44);
                 Box(dc, .08, -.04, .18, .06, .20, Color.FromRgb(220, 224, 228), Color.FromRgb(196, 74, 66));
+            }
+            //цементный завод: корпус и два силоса
+            else if (kind == BuildingKind.CementPlant)
+            {
+                Box(dc, -.30, -.30, -.14, -.14, .76, Color.FromRgb(188, 192, 194), roof);
+                Box(dc, -.06, -.30, .10, -.14, .88, Color.FromRgb(188, 192, 194), roof);
+            }
+            //бетонный завод: высокая башня и бункер
+            else if (kind == BuildingKind.ConcretePlant)
+            {
+                Box(dc, -.28, -.30, -.08, -.10, .78, Color.FromRgb(170, 176, 180), roof);
+                Box(dc, .02, -.28, .26, -.08, .62, Color.FromRgb(206, 194, 162), Color.FromRgb(160, 146, 112));
+            }
+            //кирпичный завод: корпус и труба
+            else if (kind == BuildingKind.BrickFactory)
+            {
+                Box(dc, .18, -.28, .28, -.18, .82, Color.FromRgb(146, 84, 68), Color.FromRgb(96, 76, 68));
+            }
+            //строительная организация: корпус и башенный кран
+            else if (kind == BuildingKind.ConstructionCompany)
+            {
+                var crane = Color.FromRgb(230, 180, 60);
+                Box(dc, -.30, -.26, -.24, -.20, .78, crane, crane);
+                Box(dc, -.30, -.26, .28, -.22, .78, crane, Shade(crane, 1.1), .74);
             }
             else
                 Box(dc, -.11, -.11, .11, .11, height + .17, Shade(wall, 1.06), roof, height);
