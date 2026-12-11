@@ -13,7 +13,6 @@ using Library.Simulation;
 using Library.Textile;
 using Library.Education;
 using Library.Healthcare;
-using Library.Industry;
 using Library.Transport;
 using System.Collections.ObjectModel;
 using System.ComponentModel;

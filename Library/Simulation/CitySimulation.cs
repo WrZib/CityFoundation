@@ -10,8 +10,6 @@ using Library.Textile;
 using Library.Transport;
 using Library.Healthcare;
 using Library.Education;
-using Library.Industry;
-
 using Library.PoliceService;
 
 namespace Library.Simulation;

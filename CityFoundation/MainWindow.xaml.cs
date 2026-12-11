@@ -901,6 +901,8 @@ public partial class MainWindow : Window
                     commerceWindow?.Show();
                     OpenCommerceCard(created);
                 }
+                //если построить не удалось, возвращаем окно управления
+                else commerceWindow?.Show();
             }, groundPlacement: true);
             viewModel.Status = "Выберите свободную клетку рядом с дорогой для коммерческого объекта.";
         }, OpenCommerceCard);
@@ -945,6 +947,8 @@ public partial class MainWindow : Window
                     constructionWindow?.Show();
                     OpenConstructionFacilityCard(created);
                 }
+                //если построить не удалось, возвращаем окно управления
+                else constructionWindow?.Show();
             }, groundPlacement: true);
             viewModel.Status = "Выберите свободную клетку рядом с дорогой для предприятия стройиндустрии.";
         },
