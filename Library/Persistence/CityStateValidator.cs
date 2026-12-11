@@ -161,6 +161,7 @@ internal static class CityStateValidator
         TextileValidation.Validate(world, buildingIds);
         FireValidation.Validate(world, buildingIds);
         PoliceValidation.Validate(world, buildingIds);
+        Library.Industry.WoodworkingSystem.Validate(world, buildingIds);
 
         bool Inside(RoadCell cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < world.TotalCellWidth / ConstructionGrid.CellSize && cell.Y < world.TotalCellHeight / ConstructionGrid.CellSize;
         bool Position(MapPosition point) => double.IsFinite(point.X) && double.IsFinite(point.Y) && point.X >= 0 && point.Y >= 0 &&

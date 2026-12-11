@@ -37,6 +37,7 @@ public static class CitySimulation
         engine.AddSystem(new ResourceAndEnergySystem());
         engine.AddSystem(new FireSimulationSystem());
         engine.AddSystem(new PoliceSimulationSystem());
+        engine.AddSystem(new WoodworkingSystem());
         engine.AddSystem(new FinanceSystem());
         engine.AddSystem(new AutoPlantSystem());
         engine.AddSystem(new FactoryWorkshopSystem());

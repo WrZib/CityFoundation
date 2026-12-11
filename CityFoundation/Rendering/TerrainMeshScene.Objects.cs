@@ -148,6 +148,7 @@ public sealed partial class TerrainMeshScene
     {
         if (Field == null || cityRevision == world.City.Revision) return; cityRevision = world.City.Revision;
         var group = new Model3DGroup(); buildingBoxes.Clear();
+        var woodworkingIds = world.City.Woodworking.Select(complex => complex.BuildingId).ToHashSet();
         var aliveIds = world.City.Buildings.Select(b => b.Id).ToHashSet();
         foreach (var id in buildingInstances.Keys.Where(id => !aliveIds.Contains(id)).ToArray()) buildingInstances.Remove(id);
         foreach (var building in world.City.Buildings)
@@ -156,16 +157,23 @@ public sealed partial class TerrainMeshScene
             // Keep instances for the whole resident patch so panning within it cannot cull a tall facade.
             if (!StaticInView(x, z)) continue;
             int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
+            var key = BuildingAppearanceKey.From(building, variant, woodworkingIds.Contains(building.Id));
+            double halfWidth = key.IsWoodworking ? WoodworkingBuildingModel.HalfWidth : .35;
+            double halfDepth = key.IsWoodworking ? WoodworkingBuildingModel.HalfDepth : .35;
+            double sampleX = key.IsWoodworking ? halfWidth : .34;
+            double sampleZ = key.IsWoodworking ? halfDepth : .34;
             double low = double.PositiveInfinity, high = double.NegativeInfinity;
-            foreach (double px in new[] { x - .34, x + .34 }) foreach (double py in new[] { z - .34, z + .34 })
+            foreach (double px in new[] { x - sampleX, x + sampleX }) foreach (double py in new[] { z - sampleZ, z + sampleZ })
                 { double h = SurfaceHeight(px, py); low = Math.Min(low, h); high = Math.Max(high, h); }
-            var key = BuildingAppearanceKey.From(building, variant);
             if (!buildingInstances.TryGetValue(building.Id, out var saved) || saved.X != x || saved.Z != z ||
                 saved.Low != low || saved.High != high || saved.Appearance != key || saved.Transparent != BuildingsTransparent)
             {
                 double level = high + .008; var foundation = new MeshPrimitives();
-                foundation.Box(x - .35, z - .35, x + .35, z + .35, low - .02, level, Color.FromRgb(160, 151, 126), Color.FromRgb(187, 177, 147));
-                if (!buildingModels.TryGetValue(key, out var model)) buildingModels[key] = model = CreateBuilding(building.Kind, variant, building.Housing);
+                foundation.Box(x - halfWidth, z - halfDepth, x + halfWidth, z + halfDepth, low - .02, level,
+                    Color.FromRgb(160, 151, 126), Color.FromRgb(187, 177, 147));
+                if (!buildingModels.TryGetValue(key, out var model))
+                    buildingModels[key] = model = key.IsWoodworking ? WoodworkingBuildingModel.Create() :
+                        CreateBuilding(building.Kind, variant, building.Housing);
                 if (BuildingsTransparent)
                 {
                     if (!transparentBuildingModels.TryGetValue(key, out var transparent))
@@ -174,7 +182,8 @@ public sealed partial class TerrainMeshScene
                 }
                 var instance = new Model3DGroup { Transform = new TranslateTransform3D(x, level, z) };
                 instance.Children.Add(model); instance.Freeze();
-                var bounds = instance.Bounds; bounds.Union(new Rect3D(x - .35, low, z - .35, .7, level - low + .001, .7));
+                var bounds = instance.Bounds;
+                bounds.Union(new Rect3D(x - halfWidth, low, z - halfDepth, 2 * halfWidth, level - low + .001, 2 * halfDepth));
                 var foundationModel = foundation.Finish();
                 var complete = new Model3DGroup(); complete.Children.Add(instance);
                 complete.Children.Add(BuildingsTransparent ? BuildingMaterials.Transparent(foundationModel) : foundationModel); complete.Freeze();

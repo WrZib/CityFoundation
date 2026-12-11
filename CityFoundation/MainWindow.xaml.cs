@@ -144,6 +144,7 @@ public partial class MainWindow : Window
 
     private async Task RenderWorldAsync()
     {
+        woodworkingCard?.Close();
         incidentWindow?.Close();
         housingCard?.Close(); housingCard = null;
         housingBrowser?.Close(); housingBrowser = null;
@@ -404,6 +405,7 @@ public partial class MainWindow : Window
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
         "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
+        "WOODWORK_Build" => "Построить деревообрабатывающий комплекс",
         "EDU_School" => "Школа",
         "EDU_College" => "Колледж",
         "EDU_University" => "Университет",
@@ -507,6 +509,15 @@ public partial class MainWindow : Window
             return;
         }
         if (_activeTool == "INDUSTRY_Manager") { OpenIndustryManager(); return; }
+        if (_activeTool == "WOODWORK_Build")
+        {
+            renderer?.SetMapTool(cell =>
+            {
+                if (viewModel.PlaceWoodworking(cell)) ExitBuildMode();
+            }, groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку рядом с дорогой.";
+            return;
+        }
         if (_activeTool == "TEXTILE_Build")
         {
             renderer?.SetMapTool(viewModel.PlaceTextileFactory, groundPlacement: true);
@@ -738,6 +749,8 @@ public partial class MainWindow : Window
     private BusStopWindow? busStopWindow;
     private TransitControlWindow? transitControlWindow;
 
+    private WoodworkingCardWindow? woodworkingCard;
+
     private void OpenBuildingCard(Guid id)
     {
         if (!viewModel.EnsureReady("Выбор здания")) return;
@@ -745,6 +758,14 @@ public partial class MainWindow : Window
         if (building?.Kind is BuildingKind.Airport or BuildingKind.Seaport) OpenTerminal(id);
         else if (building?.Kind == BuildingKind.BusStop) OpenBusStop(id);
         else if (building?.Kind == BuildingKind.TransitControlCenter) OpenTransitControl(id);
+        else if (WoodworkingSystem.Find(viewModel.World!, id) != null)
+        {
+            if (woodworkingCard?.BuildingId == id) { woodworkingCard.Activate(); return; }
+            woodworkingCard?.Close();
+            woodworkingCard = new WoodworkingCardWindow(this, viewModel, viewModel.World!, id);
+            woodworkingCard.Closed += (_, _) => woodworkingCard = null;
+            woodworkingCard.Show();
+        }
         else if (viewModel.World!.City.Industry.Processors.Any(p => p.BuildingId == id) ||
                  viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id)) OpenIndustryFacilityCard(id);
         else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
@@ -1187,7 +1208,7 @@ public partial class MainWindow : Window
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
-        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant" },
+        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant", "WOODWORK_Build" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[]
         {

@@ -9,6 +9,12 @@ namespace CityFoundation.Rendering;
 /// </summary>
 public readonly record struct BuildingAppearanceKey(BuildingKind Kind, int Variant, HousingType? Housing, int Floors, int WearStage)
 {
+
+    internal bool IsWoodworking { get; init; }
+
+    internal static BuildingAppearanceKey From(CityBuilding building, int variant, bool isWoodworking) =>
+        isWoodworking ? From(building, 0) with { IsWoodworking = true } : From(building, variant);
+
     /// <summary>
     /// Фабричный метод для создания ключа внешнего вида на основе экземпляра здания.
     /// </summary>

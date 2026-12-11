@@ -90,6 +90,7 @@ public partial class WorldMapRenderer : IDisposable
             !currentWorld.City.Industry.Processors.Any(p => p.BuildingId == candidate.Id) &&
             !currentWorld.City.Industry.PowerPlants.Any(p => p.BuildingId == candidate.Id) &&
             !currentWorld.City.Healthcare.Facilities.Any(f => f.BuildingId == candidate.Id) &&
+            !currentWorld.City.Woodworking.Any(complex => complex.BuildingId == candidate.Id) &&
             FireStationService.Find(currentWorld, candidate.Id) == null &&
             PoliceFacilityService.Find(currentWorld, candidate.Id) == null)
             return false;

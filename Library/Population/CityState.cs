@@ -129,6 +129,7 @@ public sealed class CityState
     public PoliceServiceState Police { get; set; } = new();
     public EducationState Education { get; set; } = new();
     public IndustryState Industry { get; set; } = new();
+    public List<WoodworkingComplex> Woodworking { get; set; } = new();
     public List<CityBuilding> Buildings { get; set; } = new();
     public List<Resident> Residents { get; set; } = new();
     public List<Household> Households { get; set; } = new();

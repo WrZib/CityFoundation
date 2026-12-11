@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using CityFoundation.Rendering;
 using Library.Models;
 using Library.Generation;
+using Library.Industry;
 using Library.Population;
 using Library.Terrain;
 using Library.Transport;
@@ -293,6 +294,51 @@ public class TerrainMeshTests(ITestOutputHelper output)
             Assert.Equal(edgeHome.Cell, scene.PickBuilding(edgeRoof));
         });
     }
+    [Fact]
+    public void WoodworkingUsesItsOwnAppearanceInBothMapModes()
+    {
+        OnSta(() =>
+        {
+            var world = TestWorld.Create();
+            for (int x = 85; x <= 96; x++) world.Roads.Add(new(new(x, 87), RoadType.Ordinary, RoadDirection.TwoWay));
+            world.RebuildRoadNetwork();
+            var workplace = new CityBuildingService().Place(world, new(88, 88), BuildingKind.Workplace);
+            var complex = WoodworkingSystem.Place(world, new(92, 88));
+            var viewport = new Canvas { Width = 900, Height = 650 }; var content = new Canvas(); viewport.Children.Add(content);
+            viewport.Measure(new Size(900, 650)); viewport.Arrange(new Rect(0, 0, 900, 650));
+            using var renderer = new WorldMapRenderer(viewport, content);
+            Complete(renderer.SetWorldAsync(world));
+            renderer.FocusPosition(new(92.1, 88.5), 14);
+            Complete(renderer.WaitForTerrainAsync());
+
+            var scene = renderer.MeshScene!;
+            var visual = (ModelVisual3D)scene.View.Children[2];
+            var buildings = (Model3DGroup)visual.Content;
+            Assert.Collection(buildings.Children,
+                ordinary => Assert.Equal(.70, ordinary.Bounds.SizeX, 6),
+                woodworking => Assert.Equal(.92, woodworking.Bounds.SizeX, 6));
+            var bounds = buildings.Children[1].Bounds;
+            var roof = scene.Project(new Point3D(bounds.X + .365, bounds.Y + bounds.SizeY - .02, bounds.Z + .25));
+            Assert.Equal(complex.Cell, scene.PickBuilding(roof));
+            scene.SetBuildingsTransparent(true);
+            Assert.All(Geometries(visual.Content), geometry => Assert.Equal(.18, ((DiffuseMaterial)geometry.Material).Brush.Opacity));
+            scene.SetBuildingsTransparent(false);
+            var image = new RenderTargetBitmap(900, 650, 96, 96, PixelFormats.Pbgra32);
+            image.Render(viewport);
+            Save(image, "woodworking-in-game.png");
+
+            const double cellPixels = 10;
+            var flat = new CityMapLayer(world, cellPixels);
+            flat.Refresh(null, null);
+            var ordinarySprite = (DrawingVisual)VisualTreeHelper.GetChild(flat, 3);
+            var complexSprite = (DrawingVisual)VisualTreeHelper.GetChild(flat, 4);
+            int variant = (workplace.Cell.X * 17 + workplace.Cell.Y * 31) & 3;
+            Assert.Equal(StylizedArt.Building(BuildingKind.Workplace, variant, cellPixels).Bounds, ordinarySprite.ContentBounds);
+            Assert.NotEqual(ordinarySprite.ContentBounds, complexSprite.ContentBounds);
+            Assert.Equal(complex.Cell, flat.PickBuilding(new((complex.Cell.X + .5) * cellPixels, (complex.Cell.Y + .5) * cellPixels)));
+        });
+    }
+
     private static World HillWorld()
     {
         var world = TestWorld.Create();

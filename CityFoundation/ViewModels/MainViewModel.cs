@@ -214,6 +214,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var home = new CityBuildingService().PlaceHome(World!, cell, type, floors);
         Status = $"{home.Name}: этажей {floors}, квартир {home.Housing!.Apartments}, до {home.Capacity} жителей.";
     });
+    public bool PlaceWoodworking(RoadCell cell)
+    {
+        bool placed = false;
+        RunCityAction("Строительство деревообрабатывающего комплекса", () =>
+        {
+            WoodworkingSystem.Place(World!, cell);
+            placed = true;
+            Status = "Комплекс построен. Щёлкните по зданию, чтобы открыть производство.";
+        });
+        return placed;
+    }
+
     public void PlaceTextileFactory(RoadCell cell) => RunCityAction("Строительство текстильной фабрики", () =>
     {
         var factory = new TextileFactoryService().Place(World!, cell);

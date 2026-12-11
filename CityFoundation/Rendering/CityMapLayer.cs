@@ -150,6 +150,7 @@ public sealed class CityMapLayer : FrameworkElement
             if (scene[i] is not ActorVisual) { visuals.Remove(scene[i].Visual); scene.RemoveAt(i); }
         using var dc = ground.RenderOpen();
         var entrance = Pen(new SolidColorBrush(Color.FromRgb(200, 186, 150)), .10);
+        var woodworkingIds = world.City.Woodworking.Select(complex => complex.BuildingId).ToHashSet();
         foreach (var building in world.City.Buildings)
         {
             var item = new SceneItem { Order = order++, Cell = building.Cell };
@@ -157,9 +158,10 @@ public sealed class CityMapLayer : FrameworkElement
             var center = Center(building.Cell); item.Translation.X = center.X; item.Translation.Y = center.Y;
             item.Depth = center.X + center.Y;
             int variant = (building.Cell.X * 17 + building.Cell.Y * 31) & 3;
-            var key = BuildingAppearanceKey.From(building, variant);
+            var key = BuildingAppearanceKey.From(building, variant, woodworkingIds.Contains(building.Id));
             if (!buildingSprites.TryGetValue(key, out var sprite))
-                buildingSprites[key] = sprite = StylizedArt.Building(building.Kind, variant, cellPixels, building.Housing);
+                buildingSprites[key] = sprite = key.IsWoodworking ? WoodworkingBuildingModel.CreateSprite(cellPixels) :
+                    StylizedArt.Building(building.Kind, variant, cellPixels, building.Housing);
             using (var drawing = item.Visual.RenderOpen()) drawing.DrawDrawing(sprite);
             visuals.Insert(visuals.Count - 1, item.Visual); scene.Add(item);
             dc.DrawLine(entrance, center, Center(building.Entrance));
