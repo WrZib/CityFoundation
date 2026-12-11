@@ -873,7 +873,7 @@ public partial class MainWindow : Window
         "Nature" => new[] {"Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь", "NAT_Resources" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
-        "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
+        "Economy" => new[] { "Бюджет", "Налоги"},
         "Extraction" => new[] { "EXT_Coal", "EXT_Iron", "EXT_Oil", "EXT_Copper", "EXT_Wood", "EXT_Gas", "EXT_Remove" },
 
         _ => Array.Empty<string>()
