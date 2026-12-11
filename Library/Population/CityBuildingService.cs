@@ -6,6 +6,8 @@ using Library.Models;
 using Library.Personnel;
 using Library.Textile;
 using Library.Transport;
+using Library.PoliceService;
+using Library.FireService;
 
 namespace Library.Population;
 
@@ -65,6 +67,9 @@ public sealed class CityBuildingService
         TextileFactoryService.Remove(world, id);
         MedicalFacilityService.Remove(world, id);
         EducationFacilityService.Remove(world, id);
+        FireStationService.Remove(world, id);
+        PoliceFacilityService.Remove(world, id);
+
         Library.Industry.IndustryService.RemoveForBuilding(world, id);
         world.City.Buildings.Remove(building);
         foreach (var household in world.City.Households.Where(h => h.HomeId == id)) household.HomeId = null;

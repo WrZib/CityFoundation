@@ -6,6 +6,7 @@ using Library.Pedestrian;
 using Library.Population;
 using Library.Textile;
 using Library.Transport;
+using Library.PoliceService;
 
 namespace Library.Simulation;
 
@@ -30,6 +31,7 @@ public static class CitySimulation
         engine.AddSystem(new TextileProductionSystem());
         engine.AddSystem(new ResourceAndEnergySystem());
         engine.AddSystem(new FireSimulationSystem());
+        engine.AddSystem(new PoliceSimulationSystem());
         return engine;
     }
 }
