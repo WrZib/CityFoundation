@@ -98,19 +98,67 @@ public class PersistenceTests
         using var temporary = new TemporarySave(); var world = TestWorld.Create();
         for (int x = 100; x <= 180; x++) for (int y = 100; y <= 180; y++) TestWorld.SetCell(world, x, y, new(47, TerrainType.Water));
         world.WaterBodies.Add(new(140, 140, 50));
-        var saves = new WorldSaveService(); saves.Save(world, temporary.Path); var loaded = saves.Load(temporary.Path);
-        Assert.Equal(world.WaterBodies, loaded.WaterBodies);
-        // Terrain's v3 has a water section; housing's historical v3 fixture has none.
-        byte[] payload;
-        using (var source = new GZipStream(File.OpenRead(temporary.Path), CompressionMode.Decompress))
-        using (var memory = new MemoryStream()) { source.CopyTo(memory); payload = memory.ToArray(); }
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(4, 4), 3);
-        using (var target = new GZipStream(File.Create(temporary.Path), CompressionLevel.Fastest)) target.Write(payload);
-        loaded = saves.Load(temporary.Path); Assert.Equal(world.WaterBodies, loaded.WaterBodies);
-        var field = new Library.Terrain.TerrainHeightField(loaded);
-        Assert.Equal(50, field.WaterLevel(140, 140)); Assert.Equal(47, field.SourceHeight(140, 140));
-        var before = File.ReadAllBytes(temporary.Path); world.WaterBodies[0] = new(140, 140, float.NaN);
-        Assert.Throws<InvalidDataException>(() => saves.Save(world, temporary.Path)); Assert.Equal(before, File.ReadAllBytes(temporary.Path));
+        var saves = new WorldSaveService();
+        saves.Save(world, temporary.Path);
+        string legacyPath = Path.Combine(temporary.DirectoryPath, "lake-v3.sav");
+        WriteVersion3LakeSave(legacyPath, world);
+
+        var paths = new[] { temporary.Path, legacyPath };
+        foreach (string path in paths)
+        {
+            var loaded = saves.Load(path);
+            Assert.Equal(world.WaterBodies, loaded.WaterBodies);
+            var field = new Library.Terrain.TerrainHeightField(loaded);
+            Assert.Equal(50, field.WaterLevel(140, 140));
+            Assert.Equal(47, field.SourceHeight(140, 140));
+        }
+
+        world.WaterBodies[0] = new(140, 140, float.NaN);
+        foreach (string path in paths)
+        {
+            byte[] before = File.ReadAllBytes(path);
+            Assert.Throws<InvalidDataException>(() => saves.Save(world, path));
+            Assert.Equal(before, File.ReadAllBytes(path));
+        }
+    }
+
+    private static void WriteVersion3LakeSave(string path, World world)
+    {
+        // The terrain variant of v3 stores a water section followed by terrain up to EOF.
+        using var zip = new GZipStream(File.Create(path), CompressionLevel.Fastest);
+        using var writer = new BinaryWriter(new BufferedStream(zip, 64 * 1024));
+        writer.Write(0x43495459);
+        writer.Write(3);
+        writer.Write(world.Seed);
+        writer.Write(world.Width);
+        writer.Write(world.Height);
+        writer.Write(world.Clock.ElapsedTicks);
+        writer.Write(world.Clock.PendingTicks);
+        writer.Write(world.Clock.Speed);
+        writer.Write(world.Clock.IsPaused);
+        writer.Write(2);
+        writer.Write("[]"u8); // Resource deposits.
+        writer.Write(0); // Roads.
+        writer.Write(2);
+        writer.Write("{}"u8); // City state.
+        writer.Write(world.WaterBodies.Count);
+        foreach (var water in world.WaterBodies)
+        {
+            writer.Write(water.SeedX);
+            writer.Write(water.SeedY);
+            writer.Write(water.SurfaceHeight);
+        }
+
+        foreach (var tile in world.Tiles)
+        foreach (var chunk in tile.Chunks)
+        foreach (var cell in chunk.Cells)
+        {
+            writer.Write((short)cell.Height);
+            writer.Write((byte)cell.Terrain);
+            writer.Write((byte)cell.Slope);
+            writer.Write(cell.IsBuildable);
+            writer.Write(cell.ResourceDepositId);
+        }
     }
 
     [Fact]
