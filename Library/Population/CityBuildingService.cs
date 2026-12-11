@@ -26,6 +26,8 @@ public sealed class CityBuildingService
             BuildingKind.TransitControlCenter => 30_000m,
             BuildingKind.Seaport => 80_000m,
             BuildingKind.Airport => 100_000m,
+            BuildingKind.FactoryWorkshop => 25_000m,
+            BuildingKind.AutoPlant => 60_000m,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -114,7 +116,10 @@ public sealed class CityBuildingService
         BuildingKind.Home => "Дом", BuildingKind.Workplace => "Предприятие", BuildingKind.School => "Школа",
         BuildingKind.College => "Колледж", BuildingKind.University => "Университет",
         BuildingKind.Airport => "Аэропорт", BuildingKind.Seaport => "Морской порт", BuildingKind.BusStop => "Автобусная остановка",
-        BuildingKind.TransitControlCenter => "Управление общественного транспорта", _ => "Здание"
+        BuildingKind.TransitControlCenter => "Управление общественного транспорта",
+        BuildingKind.FactoryWorkshop => "Цех завода",
+        BuildingKind.AutoPlant => "Автозавод",
+        _ => "Здание"
     };
 
     public static CityBuilding? Find(World world, Guid? id)

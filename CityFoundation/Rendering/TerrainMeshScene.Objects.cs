@@ -228,7 +228,33 @@ public sealed partial class TerrainMeshScene
             b.Box(-.16, -.06, -.07, .04, h, h + .28, wall, roof);
         }
         else if (kind == BuildingKind.Workplace) b.Box(.08, .05, .23, .2, h, h + .3, wall, roof);
-        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter)) b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
+        else if (kind == BuildingKind.FactoryWorkshop)
+        {
+            var brick = Color.FromRgb(176, 132, 108);
+            var smokestack = Color.FromRgb(122, 116, 110);
+            var door = Color.FromRgb(96, 104, 112);
+            var glass = Color.FromRgb(132, 158, 168);
+            b.Box(-.34, -.34, .34, .34, 0, h, brick, roof);
+            b.Box(.16, -.10, .28, .02, h, h + .55, smokestack, MeshPrimitives.Shade(smokestack, 1.15));
+            b.Quad(new(-.10, .02, .341), new(.10, .02, .341), new(.10, .26, .341), new(-.10, .26, .341), door);
+            b.Box(-.30, -.05, .12, .05, h + .01, h + .12, glass, MeshPrimitives.Shade(glass, 1.2));
+        }
+        else if (kind == BuildingKind.AutoPlant)
+        {
+            var body = Color.FromRgb(198, 204, 198);
+            var vent = Color.FromRgb(112, 132, 140);
+            var door = Color.FromRgb(84, 92, 100);
+            var silo = Color.FromRgb(178, 182, 176);
+            b.Box(-.40, -.30, .40, .30, 0, h * .7, body, roof);
+            b.Box(-.10, -.10, .02, .02, h * .7, h * .7 + .42, vent, MeshPrimitives.Shade(vent, 1.15));
+            b.Quad(new(-.12, .02, .301), new(.12, .02, .301), new(.12, .22, .301), new(-.12, .22, .301), door);
+            b.Cone(.24, .18, h * .7, .12, .40, silo, 10);
+        }
+        else if (kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter))
+        {
+            // Стандартное поведение для остальных зданий
+            b.Box(-.11, -.11, .11, .11, h, h + .12, wall, roof);
+        }
         var window = Color.FromRgb(83, 119, 129);
         for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (h > .5 ? 2 : 1)); floor++) for (int i = 0; i < 3; i++)
             {
