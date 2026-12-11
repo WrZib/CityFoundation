@@ -119,10 +119,10 @@ namespace Library.FireService
 
         public static double RequiredWork(FireIncidentSeverity severity) => severity switch
         {
-            FireIncidentSeverity.Low => 60,
-            FireIncidentSeverity.Medium => 120,
-            FireIncidentSeverity.High => 200,
-            _ => 100
+            FireIncidentSeverity.Low => 250,
+            FireIncidentSeverity.Medium => 450,
+            FireIncidentSeverity.High => 750,
+            _ => 400
         };
 
         public static int DesiredCrews(FireIncidentSeverity severity) => severity == FireIncidentSeverity.High ? 2 : 1;

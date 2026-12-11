@@ -32,6 +32,7 @@ namespace Library.FireService
                 if (crew.Status == FireCrewStatus.EnRoute && vehicle.Journey is { IsFinished: true })
                 {
                     vehicle.Journey = null;
+                    vehicle.CurrentBuildingId = null;
                     crew.Status = FireCrewStatus.OnScene;
                     changed = true;
                 }
