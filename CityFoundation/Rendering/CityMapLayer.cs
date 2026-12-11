@@ -13,7 +13,7 @@ public sealed class CityMapLayer : FrameworkElement
     private readonly World world;
     private readonly double cellPixels;
     private readonly VisualCollection visuals;
-    private readonly DrawingVisual ground = new(), preview = new(), selectedRoute = new(), selection = new();
+    private readonly DrawingVisual ground = new(), preview = new(), selectedRoute = new(), selection = new(); 
     private readonly TranslateTransform selectionPosition = new();
     private readonly Dictionary<Guid, ActorVisual> actors = new();
     private readonly List<SceneItem> scene = new();
@@ -70,6 +70,7 @@ public sealed class CityMapLayer : FrameworkElement
         {
             previousCity = world.City; buildingRevision = world.City.Revision; buildingCount = world.City.Buildings.Count;
             RebuildBuildings();
+            RedrawGround();
         }
         if (!ReferenceEquals(previousPreview, route))
         { previousPreview = route; DrawRoute(preview, route, Brushes.LightGreen); }
@@ -117,6 +118,7 @@ public sealed class CityMapLayer : FrameworkElement
             if (ReferenceEquals(visuals[target], scene[i].Visual)) continue;
             visuals.Remove(scene[i].Visual); visuals.Insert(target, scene[i].Visual);
         }
+        RedrawGround();
         var chosenRoute = (selectedVehicle?.Journey ?? selectedPerson?.Journey)?.Route;
         if (!ReferenceEquals(previousSelectedRoute, chosenRoute))
         { previousSelectedRoute = chosenRoute; DrawRoute(selectedRoute, chosenRoute, Brushes.Orange); }
@@ -147,8 +149,51 @@ public sealed class CityMapLayer : FrameworkElement
             using (var drawing = item.Visual.RenderOpen()) drawing.DrawDrawing(sprite);
             visuals.Insert(visuals.Count - 1, item.Visual); scene.Add(item);
             dc.DrawLine(entrance, center, Center(building.Entrance));
+
+            RedrawGround();
         }
     }
+
+    private void RedrawGround()
+    {
+        using var dc = ground.RenderOpen();
+        var entrance = Pen(new SolidColorBrush(Color.FromRgb(200, 186, 150)), .10);
+        foreach (var building in world.City.Buildings)
+        {
+            var center = Center(building.Cell);
+            dc.DrawLine(entrance, center, Center(building.Entrance));
+        }
+
+        var buildingById = world.City.Buildings.ToDictionary(b => b.Id);
+        double pulse = .85 + .25 * Math.Sin(Environment.TickCount64 * .008);
+
+        var firePen = Pen(new SolidColorBrush(Color.FromRgb(235, 75, 35)), .035);
+        var fireFill = new SolidColorBrush(Color.FromArgb(190, 255, 120, 30));
+        fireFill.Freeze();
+
+        var policePen = Pen(new SolidColorBrush(Color.FromRgb(55, 130, 255)), .035);
+        var policeFill = new SolidColorBrush(Color.FromArgb(190, 235, 65, 65));
+        policeFill.Freeze();
+
+        foreach (var fire in world.City.Fire.Incidents.Where(i => !i.IsTerminal))
+        {
+            if (!buildingById.TryGetValue(fire.TargetBuildingId, out var building)) continue;
+            var center = Center(building.Cell);
+            double r = (.22 + (int)fire.Severity * .04) * pulse * cellPixels;
+            dc.DrawEllipse(fireFill, firePen, center, r, r);
+        }
+
+        foreach (var police in world.City.Police.Incidents.Where(i => !i.IsTerminal))
+        {
+            if (!buildingById.TryGetValue(police.TargetBuildingId, out var building)) continue;
+            var center = Center(building.Cell);
+            bool hasFire = world.City.Fire.Incidents.Any(f => !f.IsTerminal && f.TargetBuildingId == police.TargetBuildingId);
+            var pos = hasFire ? new Point(center.X + .18 * cellPixels, center.Y - .18 * cellPixels) : center;
+            double r = (.18 + (int)police.Severity * .035) * pulse * cellPixels;
+            dc.DrawEllipse(policeFill, policePen, pos, r, r);
+        }
+    }
+
     private void UpdateActor(Guid id, MapPosition position, int dx, int dy, ActorKind kind, double seconds)
     {
         if (!actors.TryGetValue(id, out var actor))

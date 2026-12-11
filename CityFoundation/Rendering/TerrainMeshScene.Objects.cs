@@ -23,6 +23,10 @@ public sealed partial class TerrainMeshScene
     private readonly Dictionary<(bool Person, VehicleKind Kind, bool Blocked, bool Aircraft, bool Ship), Model3DGroup> actorModels = new();
     private readonly Dictionary<Guid, ActorNode> actors = new();
     private readonly List<(RoadCell Cell, Rect3D Box)> buildingBoxes = new();
+
+    private readonly Dictionary<Guid, ModelVisual3D> incidentVisuals = new();
+    private int incidentGeneration;
+
     private sealed class ActorNode
     {
         public ModelVisual3D Visual { get; } = new();
@@ -252,7 +256,9 @@ public sealed partial class TerrainMeshScene
         if (Field == null || visible.Count == 0) return;
         if (overviewModel != null && skylineRevision != world.City.Revision) RefreshTerrainSelection();
         bool natureDirty = cityRevision != world.City.Revision || roadRevision != world.RoadNetwork.Revision;
-        RebuildRoads(); RebuildBuildings(); if (natureDirty) RebuildNature(); actorGeneration++;
+        RebuildRoads(); RebuildBuildings(); if (natureDirty) RebuildNature(); 
+        actorGeneration++; incidentGeneration++;
+        RebuildIncidents();
         foreach (var person in world.City.Residents)
             if (person.IsAlive && person.CurrentVehicleId == null && person.CurrentScheduledTripId == null &&
                 person.Activity is not (ResidentActivity.Flying or ResidentActivity.Sailing) &&
@@ -271,12 +277,96 @@ public sealed partial class TerrainMeshScene
                 false, VehicleKind.Car, false, aircraft: trip.Mode == ScheduledTransportMode.Air, ship: trip.Mode == ScheduledTransportMode.Sea);
         }
         foreach (var actor in actors.Values) if (actor.Generation != actorGeneration) actor.Visual.Content = null;
+        foreach (var (buildingId, visual) in incidentVisuals)
+            if (visual.GetValue(IncidentGenProperty) is int g && g != incidentGeneration) visual.Content = null;
         var personSelected = world.City.Residents.FirstOrDefault(p => p.Id == selectedResident);
         var vehicleSelected = world.City.Vehicles.FirstOrDefault(v => v.Id == personSelected?.CurrentVehicleId);
         var journey = (vehicleSelected?.Journey ?? personSelected?.Journey)?.Route;
         if (selected != selectedResident || !ReferenceEquals(lastPreview, route) || !ReferenceEquals(lastJourney, journey))
         { selected = selectedResident; previewRoute = route; lastPreview = route; lastJourney = journey; RebuildOverlay(); }
     }
+
+    private static readonly DependencyProperty IncidentGenProperty =
+        DependencyProperty.RegisterAttached("IncidentGen", typeof(int), typeof(TerrainMeshScene), new PropertyMetadata(0));
+
+    private void RebuildIncidents()
+    {
+        var activeFires = world.City.Fire.Incidents
+            .Where(i => !i.IsTerminal)
+            .GroupBy(i => i.TargetBuildingId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Severity).First());
+
+        var activePolice = world.City.Police.Incidents
+            .Where(i => !i.IsTerminal)
+            .GroupBy(i => i.TargetBuildingId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Severity).First());
+
+        var buildingById = world.City.Buildings.ToDictionary(b => b.Id);
+
+        foreach (var (buildingId, fire) in activeFires)
+        {
+            if (!buildingById.TryGetValue(buildingId, out var building)) continue;
+            var hasPolice = activePolice.TryGetValue(buildingId, out var police);
+            IncidentMarker(buildingId, building.Cell, isFire: true, hasPolice: hasPolice,
+                severity: (int)Math.Max((int)fire.Severity, hasPolice ? (int)police!.Severity : 0));
+        }
+
+        foreach (var (buildingId, police) in activePolice)
+        {
+            if (activeFires.ContainsKey(buildingId)) continue;
+            if (!buildingById.TryGetValue(buildingId, out var building)) continue;
+            IncidentMarker(buildingId, building.Cell, isFire: false, hasPolice: false, severity: (int)police.Severity);
+        }
+    }
+
+    private void IncidentMarker(Guid buildingId, RoadCell cell, bool isFire, bool hasPolice, int severity)
+    {
+        double x = cell.X + .5, z = cell.Y + .5;
+        if (!InView(x, z)) return;
+
+        if (!incidentVisuals.TryGetValue(buildingId, out var visual))
+        {
+            visual = new ModelVisual3D();
+            incidentVisuals[buildingId] = visual;
+            View.Children.Add(visual);
+        }
+
+        visual.SetValue(IncidentGenProperty, incidentGeneration);
+
+        double baseY = buildingBoxes.FirstOrDefault(b => b.Cell == cell).Box is { IsEmpty: false } box
+            ? box.Y + box.SizeY + .03
+            : SurfaceHeight(x, z) + .75;
+
+        double pulse = .85 + .25 * Math.Sin(Environment.TickCount64 * .008 + buildingId.GetHashCode());
+        double scale = (1.0 + severity * .18) * pulse;
+
+        var b = new MeshPrimitives();
+        if (isFire)
+        {
+            double fh = .26 * scale;
+            b.Cone(0, 0, 0, .14 * scale, fh, Color.FromArgb(230, 255, 110, 20));
+            b.Cone(.11, .06, 0, .09 * scale, fh * .75, Color.FromArgb(220, 255, 175, 40));
+            b.Cone(-.10, -.05, 0, .09 * scale, fh * .75, Color.FromArgb(220, 240, 75, 25));
+
+            double sy = fh + .06;
+            b.Cone(-.03, .02, sy, .11 * scale, .22 * scale, Color.FromArgb(145, 75, 78, 84));
+            b.Cone(.05, -.03, sy + .14, .14 * scale, .25 * scale, Color.FromArgb(120, 95, 98, 104));
+        }
+
+        if (!isFire || hasPolice)
+        {
+            double py = isFire ? .55 : 0;
+            double radius = .13 * scale;
+            b.Cone(0, 0, py, radius, .18 * scale, Color.FromArgb(215, 55, 130, 255));
+            b.Cone(0, 0, py + .14 * scale, radius * .85, .14 * scale, Color.FromArgb(215, 245, 65, 65));
+        }
+
+        var model = b.Finish();
+        var group = new Model3DGroup { Transform = new TranslateTransform3D(x, baseY, z) };
+        group.Children.Add(model);
+        visual.Content = group;
+    }
+
     private void Actor(Guid id, MapPosition position, int dx, int dy, bool person, VehicleKind kind, bool blocked, bool aircraft = false, bool ship = false)
     {
         if (!InView(position.X, position.Y)) return;
