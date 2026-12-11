@@ -88,10 +88,17 @@ public sealed class CityMapLayer : FrameworkElement
         foreach (var vehicle in world.City.Vehicles)
         {
             if (vehicle.Id == selectedPerson?.CurrentVehicleId) selectedVehicle = vehicle;
-            if (!vehicle.IsOnRoad && vehicle.Kind != VehicleKind.Bus) continue;
+            bool activeEmergency = vehicle.Kind is VehicleKind.FireTruck or VehicleKind.PoliceCar && vehicle.CurrentBuildingId == null;
+            if (!vehicle.IsOnRoad && vehicle.Kind != VehicleKind.Bus && !activeEmergency) continue;
             bool blocked = vehicle.Journey?.Status == JourneyStatus.Blocked;
-            UpdateActor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY,
-                vehicle.Kind == VehicleKind.Bus ? blocked ? ActorKind.BlockedBus : ActorKind.Bus : blocked ? ActorKind.BlockedCar : ActorKind.Car, seconds);
+            var kind = vehicle.Kind switch
+            {
+                VehicleKind.Bus => blocked ? ActorKind.BlockedBus : ActorKind.Bus,
+                VehicleKind.FireTruck => blocked ? ActorKind.BlockedFireTruck : ActorKind.FireTruck,
+                VehicleKind.PoliceCar => blocked ? ActorKind.BlockedPoliceCar : ActorKind.PoliceCar,
+                _ => blocked ? ActorKind.BlockedCar : ActorKind.Car
+            };
+            UpdateActor(vehicle.Id, vehicle.Position, vehicle.HeadingX, vehicle.HeadingY, kind, seconds);
         }
         foreach (var trip in world.City.ScheduledTransport.Trips.Where(t => t.Status == ScheduledTransportStatus.InTransit))
         {
@@ -155,9 +162,13 @@ public sealed class CityMapLayer : FrameworkElement
         {
             actor.Kind = kind; actor.Dx = dx; actor.Dy = dy;
             if (!actorSprites.TryGetValue((kind, dx, dy), out var sprite))
-                actorSprites[(kind, dx, dy)] = sprite = StylizedArt.Actor(kind is ActorKind.Person or ActorKind.BlockedPerson,
-                    kind is ActorKind.Bus or ActorKind.BlockedBus, kind is ActorKind.BlockedPerson or ActorKind.BlockedCar or ActorKind.BlockedBus,
-                    dx, dy, cellPixels, kind == ActorKind.Aircraft, kind == ActorKind.Ship);
+                actorSprites[(kind, dx, dy)] = sprite = StylizedArt.Actor(
+                    kind is ActorKind.Person or ActorKind.BlockedPerson,
+                    kind is ActorKind.Bus or ActorKind.BlockedBus,
+                    kind is ActorKind.BlockedPerson or ActorKind.BlockedCar or ActorKind.BlockedBus or ActorKind.BlockedFireTruck or ActorKind.BlockedPoliceCar,
+                    dx, dy, cellPixels, kind == ActorKind.Aircraft, kind == ActorKind.Ship,
+                    kind is ActorKind.FireTruck or ActorKind.BlockedFireTruck,
+                    kind is ActorKind.PoliceCar or ActorKind.BlockedPoliceCar);
             using var dc = actor.Visual.RenderOpen(); dc.DrawDrawing(sprite);
         }
         double target = Math.Atan2(dy, dx) * 180 / Math.PI;
@@ -188,7 +199,7 @@ public sealed class CityMapLayer : FrameworkElement
     private Point Point(MapPosition position) => new(position.X * cellPixels, position.Y * cellPixels);
     private Point Center(RoadCell cell) => new((cell.X + .5) * cellPixels, (cell.Y + .5) * cellPixels);
     private Pen Pen(Brush brush, double width) { var pen = new Pen(brush, width * cellPixels); pen.Freeze(); return pen; }
-    private enum ActorKind { None, Person, BlockedPerson, Car, BlockedCar, Bus, BlockedBus, Aircraft, Ship }
+    private enum ActorKind { None, Person, BlockedPerson, Car, BlockedCar, Bus, BlockedBus, FireTruck, BlockedFireTruck, PoliceCar, BlockedPoliceCar, Aircraft, Ship }
     private class SceneItem
     {
         public DrawingVisual Visual { get; } = new();
