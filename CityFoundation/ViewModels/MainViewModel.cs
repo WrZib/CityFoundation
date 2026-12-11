@@ -1,20 +1,25 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
-using System.Windows.Input;
-using System.Collections.ObjectModel;
+using CityFoundation.Rendering;
+using Library.Construction;
 using Library.Generation;
+using Library.Industry;
+using Library.Mining;
 using Library.Models;
 using Library.Persistence;
-using Library.Simulation;
 using Library.Population;
+using Library.Simulation;
 using Library.Textile;
-using Library.Industry;
 using Library.Transport;
-
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Windows.Input;
 namespace CityFoundation.ViewModels;
 
 public sealed class MainViewModel : INotifyPropertyChanged
+
 {
+    public WorldMapRenderer? Renderer { get; set; }
     private readonly WorldSaveService saves = new();
     private SimulationEngine? simulation;
     private World? world;
@@ -238,6 +243,168 @@ public sealed class MainViewModel : INotifyPropertyChanged
         });
         return buildingId;
     }
+
+ 
+  
+    private void PlaceExtractionSite(RoadCell cell, ResourceType type, int rate, int maxDistance = 12)
+    {
+        if (World == null || World.ExtractionSystem == null) return;
+
+        // --- ШАГ 1. Проверяем, есть ли месторождение прямо под клеткой ---
+        // GetCell возвращает nullable структуру ChunkCell
+        var cellData = World.GetCell(cell.X, cell.Y);
+        ResourceDeposit? deposit = null;
+
+        if (cellData.HasValue && cellData.Value.ResourceDepositId != 0)
+        {
+            deposit = World.ResourceDeposits
+                .FirstOrDefault(d => d.Id == cellData.Value.ResourceDepositId
+                                  && d.Type == type
+                                  && d.RemainingAmount > 0);
+        }
+
+        // --- ШАГ 2. Если под клеткой нет нужного месторождения — ищем ближайшее ---
+        if (deposit == null)
+        {
+            deposit = World.ResourceDeposits
+                .Where(d => d.Type == type && d.RemainingAmount > 0)
+                .OrderBy(d => Math.Abs(d.CenterX - cell.X) + Math.Abs(d.CenterY - cell.Y))
+                .FirstOrDefault();
+
+            if (deposit != null)
+            {
+                // Manhattan-расстояние до центра месторождения
+                int distance = Math.Abs(deposit.CenterX - cell.X)
+                             + Math.Abs(deposit.CenterY - cell.Y);
+
+                if (distance > maxDistance)
+                {
+                    ReportFailure("Слишком далеко от месторождения",
+                        $"Ближайшее месторождение «{type}» в {distance} клетках. " +
+                        $"Максимум: {maxDistance}. Постройте ближе к ресурсу.");
+                    return;
+                }
+            }
+        }
+
+        if (deposit == null)
+        {
+            ReportFailure("Месторождение не найдено",
+                $"На карте нет месторождения «{type}» с доступными запасами.");
+            return;
+        }
+
+        try
+        {
+            var service = new CityBuildingService();
+            var building = service.Place(World, cell, BuildingKind.Workplace);
+
+            // Меняем стандартное название на осмысленное
+            building.Name = $"{type} Extraction Site #{building.Id}";
+
+            // --- ШАГ 4. Создаём предприятие добычи и связываем с месторождением ---
+            var site = World.ExtractionSystem.CreateSite(deposit, rate);
+            site.IsActive = true;
+
+            // --- ШАГ 5. Уведомляем рендерер об изменениях ---
+            World.City.Revision++;
+
+            Status = $"Предприятие «{type}» построено в клетке ({cell.X}, {cell.Y}). " +
+                     $"Запасы месторождения: {deposit.RemainingAmount:F0} ед.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Сервис сам формулирует причину отказа — передаём её пользователю
+            ReportFailure("Строительство невозможно", ex.Message);
+        }
+    }
+
+    /// <summary>Угольная шахта.</summary>
+    public void PlaceCoalMine(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Coal, 50);
+
+    /// <summary>Железный рудник.</summary>
+    public void PlaceIronMine(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Iron, 40);
+
+    /// <summary>Нефтяная вышка.</summary>
+    public void PlaceOilRig(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Oil, 60);
+
+    /// <summary>Медный рудник.</summary>
+    public void PlaceCopperMine(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Copper, 45);
+
+    /// <summary>Газовая скважина.</summary>
+    public void PlaceGasWell(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Gas, 55);
+
+    public void PlaceWoodMill(RoadCell cell)
+    {
+        if (World == null || World.ExtractionSystem == null) return;
+
+        try
+        {
+            var service = new CityBuildingService();
+            var building = service.Place(World, cell, BuildingKind.Workplace);
+            building.Name = $"Лесопилка #{building.Id}";
+
+            // Создаём месторождение древесины
+            int newDepositId = World.ResourceDeposits.Count > 0
+                ? World.ResourceDeposits.Max(d => d.Id) + 1
+                : 1;
+
+            var woodDeposit = new ResourceDeposit
+            {
+                Id = newDepositId,
+                Type = ResourceType.Wood,
+                CenterX = cell.X,
+                CenterY = cell.Y,
+                RadiusCells = 5,
+                AreaCells = 100,
+                TotalAmount = 5000,
+                RemainingAmount = 5000,
+                Richness = 0.8,
+                DepthMeters = 0,
+                ShapeSeed = 0,
+                SizeMeters = 100
+            };
+            World.ResourceDeposits.Add(woodDeposit);
+
+            var site = World.ExtractionSystem.CreateSite(woodDeposit, 35);
+            site.IsActive = true;
+
+            World.City.Revision++;
+            Status = $"Лесопилка построена в клетке ({cell.X}, {cell.Y}).";
+        }
+        catch (InvalidOperationException ex)
+        {
+            ReportFailure("Строительство невозможно", ex.Message);
+        }
+    }
+    public void RemoveExtractionSite(RoadCell cell)
+    {
+        if (World == null || World.ExtractionSystem == null) return;
+
+        var site = World.ExtractionSystem.Sites
+            .FirstOrDefault(s => s.CenterX == cell.X && s.CenterY == cell.Y);
+
+        if (site == null)
+        {
+            ReportFailure("Предприятие не найдено",
+                $"В клетке ({cell.X}, {cell.Y}) нет предприятия добычи для сноса.");
+            return;
+        }
+
+        // Удаляем видимое здание (если оно есть в этой клетке)
+        var building = World.City.Buildings.FirstOrDefault(b => b.Cell == cell);
+        if (building != null)
+        {
+            var service = new CityBuildingService();
+            service.Remove(World, building.Id); // Remove принимает Guid
+        }
+
+        // Удаляем логическую запись о предприятии
+        World.ExtractionSystem.Sites.Remove(site);
+
+        World.City.Revision++;
+        Status = $"Предприятие добычи удалено из клетки ({cell.X}, {cell.Y}).";
+    }
     public void RepairHome(Guid id) => RunCityAction("Ремонт дома", () => HousingService.Repair(World!, id, 25));
     public void RemoveBuilding(RoadCell cell) => RunCityAction("Снос здания", () =>
     {
@@ -359,6 +526,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         displayed[name] = value; Notify(name);
     }
     private void Notify([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
+
 }
 
 public sealed class AsyncRelayCommand(Func<Task> execute, Func<bool> canExecute, Action? rejected = null) : ICommand
@@ -391,3 +559,6 @@ public sealed class RelayCommand : ICommand
     public event EventHandler? CanExecuteChanged;
     public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
+
+
+

@@ -34,7 +34,6 @@
 
         public Library.Integration.ActivitySiteRegistry ActivitySites { get; } = new();
         public Library.Population.CityState City { get; set; } = new();
-        public Library.Pedestrian.PedestrianNetwork PedestrianNetwork { get; set; } = new();
         public Library.Mining.ResourceExtractionSystem? ExtractionSystem { get; set; }
 
         public int ChunksPerTile => WorldTile.ChunkCount;

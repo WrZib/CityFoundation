@@ -12,6 +12,7 @@ using CityFoundation.Rendering;
 using CityFoundation.ViewModels;
 using CityFoundation.ViewModels.Personnel;
 using CityFoundation.ViewModels.Textile;
+using CityFoundation.ViewModels.Mining;
 using CityFoundation.Services;
 using Microsoft.Win32;
 using System.Windows.Threading;
@@ -290,7 +291,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -343,6 +344,13 @@ public partial class MainWindow : Window
         "POP_Demo" => "Демонстрационный район",
         "POP_Bus" => "Автобус по зданиям",
         "POP_Personnel" => "Кадровая политика",
+        "EXT_Coal" => "Угольная шахта",
+        "EXT_Iron" => "Железный рудник",
+        "EXT_Oil" => "Нефтяная вышка",
+        "EXT_Copper" => "Медный рудник",
+        "EXT_Wood" => "Лесопилка",
+        "EXT_Gas" => "Газовая скважина",
+        "EXT_Remove" => "Снести предприятие",
         _ => tool
     };
 
@@ -440,8 +448,54 @@ public partial class MainWindow : Window
 
             return;
         }
+
+        if (_activeTool == "EXT_Coal")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceCoalMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с угольным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Iron")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceIronMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с железным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Oil")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceOilRig(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с нефтяным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Copper")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceCopperMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с медным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Wood")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceWoodMill(cell), groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку у дороги для лесопилки.";
+            return;
+        }
+        if (_activeTool == "EXT_Gas")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceGasWell(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с газовым месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Remove")
+        {
+            renderer?.SetMapTool(cell => viewModel.RemoveExtractionSite(cell), groundPlacement: true);
+            viewModel.Status = "Выберите предприятие добычи для сноса.";
+            return;
+        }
+
         if (_activeTool is not ("POP_Demo" or "POP_Bus"))
             viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
+
+
     }
 
     private void PlaceNatureObject(RoadCell cell)
@@ -787,6 +841,7 @@ public partial class MainWindow : Window
         "Population" => "Население",
         "Economy" => "Экономика",
         "Transport" => "Наземный, морской и воздушный транспорт",
+        "Extraction" => "Добыча ресурсов",
         _ => tag
     };
 
@@ -801,6 +856,8 @@ public partial class MainWindow : Window
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
+        "Extraction" => new[] { "EXT_Coal", "EXT_Iron", "EXT_Oil", "EXT_Copper", "EXT_Wood", "EXT_Gas", "EXT_Remove" },
+
         _ => Array.Empty<string>()
     };
 
@@ -849,4 +906,16 @@ public partial class MainWindow : Window
         }
     }
 
-}
+
+    private void OpenExtraction_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && vm.World != null && vm.World.ExtractionSystem != null)
+        {
+            var extractionVm = new ExtractionViewModel(vm.World.ExtractionSystem, vm.World);
+            var window = new ExtractionWindow { DataContext = extractionVm, Owner = this };
+            window.Show();
+        }
+    }
+
+} 
+
