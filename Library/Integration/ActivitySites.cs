@@ -21,7 +21,8 @@ public sealed class ActivitySiteRegistry
     public IEnumerable<ActivitySite> GetSites(World world) => world.City.Buildings
         .Where(b => b.Kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter)).Select(b =>
         new ActivitySite(b.Id, b.Name, b.Kind == BuildingKind.Home ? ActivitySiteKind.Home :
-            (b.Kind == BuildingKind.Workplace || b.Kind == BuildingKind.MedicalClinic || b.Kind == BuildingKind.MedicalHospital) ? ActivitySiteKind.Work : ActivitySiteKind.Education, b.Entrance, b.Capacity))
+            b.Kind is BuildingKind.Workplace or BuildingKind.FactoryWorkshop or BuildingKind.AutoPlant or BuildingKind.MedicalHospital or BuildingKind.MedicalClinic ? ActivitySiteKind.Work : ActivitySiteKind.Education,
+            b.Entrance, b.Capacity))
         .Concat(providers.SelectMany(p => p.GetSites(world))).DistinctBy(s => s.Id);
 
     public IReadOnlyList<ActivitySite> GetReachableSites(World world, RoadCell from, ActivitySiteKind kind,

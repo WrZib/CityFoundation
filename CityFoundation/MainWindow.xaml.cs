@@ -12,6 +12,7 @@ using CityFoundation.Rendering;
 using CityFoundation.ViewModels;
 using CityFoundation.ViewModels.Personnel;
 using CityFoundation.ViewModels.Textile;
+using CityFoundation.ViewModels.Mining;
 using CityFoundation.Services;
 using Microsoft.Win32;
 using System.Windows.Threading;
@@ -36,6 +37,8 @@ public partial class MainWindow : Window
     private bool isInitializing;
     private string? _activeCategory;
     private string? _activeTool;
+    private BudgetWindow? budgetWindow;
+    private bool resourcesVisible;
 
 
 
@@ -106,7 +109,14 @@ public partial class MainWindow : Window
         renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
         await RunOperationAsync("Подготовка мира...", async () =>
         {
-            if (initialWorld != null) viewModel.Attach(initialWorld);
+            if (initialWorld != null)
+            {
+                viewModel.Attach(initialWorld);
+            }
+            else if (File.Exists(SavePaths.Automatic))
+            {
+                await viewModel.LoadAsync(SavePaths.Automatic);
+            }
             else
             {
                 await viewModel.CreateAsync();
@@ -284,7 +294,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -320,6 +330,8 @@ public partial class MainWindow : Window
         "HOME_HighRise" => "Высотный · 6–9 этажей",
         "HOME_List" => "Список домов",
         "BUILD_Workplace" => "Рабочие места · 20",
+        "BUILD_FactoryWorkshop" => "Построить цех завода",
+        "BUILD_AutoPlant" => "Построить автозавод",
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
         "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
@@ -341,6 +353,14 @@ public partial class MainWindow : Window
         "POP_Demo" => "Демонстрационный район",
         "POP_Bus" => "Автобус по зданиям",
         "POP_Personnel" => "Кадровая политика",
+        "EXT_Coal" => "Угольная шахта",
+        "EXT_Iron" => "Железный рудник",
+        "EXT_Oil" => "Нефтяная вышка",
+        "EXT_Copper" => "Медный рудник",
+        "EXT_Wood" => "Лесопилка",
+        "EXT_Gas" => "Газовая скважина",
+        "EXT_Remove" => "Снести предприятие",
+        "NAT_Resources" => "Природные ресурсы",
         _ => tool
     };
 
@@ -351,7 +371,33 @@ public partial class MainWindow : Window
         if (sender is not Button btn) return;
         _activeTool = btn.Tag?.ToString();
 
-        renderer?.ClearPaintBrush();   // сброс прошлого инструмента
+        renderer?.ClearPaintBrush();
+        if (_activeTool == "NAT_Resources")
+        {
+            resourcesVisible = !resourcesVisible;
+
+            renderer?.SetResourcesVisible(resourcesVisible);
+
+            ResourcesLegend.Visibility = resourcesVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+            viewModel.Status = resourcesVisible
+                ? "Отображаются природные ресурсы."
+                : "Отображение природных ресурсов выключено.";
+
+            return;
+        }
+        if (_activeTool == "Бюджет")
+        {
+            OpenBudget();
+            return;
+        }
+        if (_activeTool == "Налоги")
+        {
+            OpenTaxes();
+            return;
+        }
         if (_activeTool == "HOME_List") { OpenHousingBrowser(); return; }
         if (_activeTool == "POP_Personnel") { OpenPersonnel(); return; }
         if (_activeTool == "TEXTILE_List") { OpenTextileList(); return; }
@@ -424,8 +470,152 @@ public partial class MainWindow : Window
                 : "Тяните дорогу с зажатой ЛКМ вдоль одной из диагоналей сетки. Между параллельными улицами нужны два пустых ряда. Жёлтые клетки — места для зданий.";
             return;
         }
+        if (_activeTool is "Парк" or "Велодорожка" or "Озеленение" or "Пруд" or "Ель" or "Лиственное дерево" or "Тополь")
+        {
+            if (_activeTool == "Велодорожка")
+            {
+                renderer?.SetMapLineTool(PlaceBicyclePath);
+                viewModel.Status = "Зажмите левую кнопку мыши и протяните линию для велодорожки.";
+            }
+            else
+            {
+                renderer?.SetMapTool(PlaceNatureObject, groundPlacement: true);
+                viewModel.Status = $"Выберите клетку карты для размещения: {_activeTool}.";
+            }
+
+            return;
+        }
+
+        if (_activeTool == "EXT_Coal")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceCoalMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с угольным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Iron")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceIronMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с железным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Oil")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceOilRig(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с нефтяным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Copper")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceCopperMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с медным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Wood")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceWoodMill(cell), groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку у дороги для лесопилки.";
+            return;
+        }
+        if (_activeTool == "EXT_Gas")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceGasWell(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с газовым месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Remove")
+        {
+            renderer?.SetMapTool(cell => viewModel.RemoveExtractionSite(cell), groundPlacement: true);
+            viewModel.Status = "Выберите предприятие добычи для сноса.";
+            return;
+        }
+
         if (_activeTool is not ("POP_Demo" or "POP_Bus"))
             viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
+
+
+    }
+
+    private void PlaceNatureObject(RoadCell cell)
+    {
+        if (!viewModel.EnsureReady("Размещение объекта природы"))
+            return;
+
+        if (viewModel.World == null || _activeTool == null)
+            return;
+
+        try
+        {
+            var service = new NaturePlacementService(viewModel.World);
+
+            switch (_activeTool)
+            {
+                case "Парк":
+                    service.PlacePark(cell.X, cell.Y, 1, 1);
+                    break;
+
+                case "Озеленение":
+                    service.PlaceGreenery(cell.X, cell.Y, 1, 1);
+                    break;
+
+                case "Пруд":
+                    service.PlacePond(cell.X, cell.Y, 1, 1, 1.5);
+                    break;
+
+                case "Ель":
+                    service.PlaceTree(cell.X, cell.Y, TreeModelType.Spruce);
+                    break;
+
+                case "Лиственное дерево":
+                    service.PlaceTree(cell.X, cell.Y, TreeModelType.Deciduous);
+                    break;
+
+                case "Тополь":
+                    service.PlaceTree(cell.X, cell.Y, TreeModelType.Poplar);
+                    break;
+            }
+
+            renderer?.RefreshNatureObjects();
+
+            viewModel.Status = $"Объект «{_activeTool}» успешно размещён.";
+        }
+        catch (Exception ex)
+        {
+            viewModel.ReportFailure("Размещение объекта природы", ex.Message);
+        }
+    }
+
+    private void PlaceBicyclePath(RoadCell start, RoadCell end)
+    {
+        if (!viewModel.EnsureReady("Размещение велодорожки"))
+            return;
+
+        if (viewModel.World == null)
+            return;
+
+        try
+        {
+            var service = new NaturePlacementService(viewModel.World);
+
+            int dx = Math.Abs(end.X - start.X);
+            int dy = Math.Abs(end.Y - start.Y);
+
+            bool horizontal = dx >= dy;
+
+            int x = horizontal ? Math.Min(start.X, end.X) : start.X;
+            int y = horizontal ? start.Y : Math.Min(start.Y, end.Y);
+
+            int length = horizontal ? dx + 1 : dy + 1;
+
+            service.PlaceBicyclePath(x, y, length, 1, horizontal);
+
+            renderer?.RefreshNatureObjects();
+
+            viewModel.Status = "Велодорожка успешно размещена.";
+        }
+        catch (Exception ex)
+        {
+            viewModel.ReportFailure("Размещение велодорожки", ex.Message);
+        }
     }
 
     private HousingCardWindow? housingCard;
@@ -794,6 +984,7 @@ public partial class MainWindow : Window
         "Population" => "Население",
         "Economy" => "Экономика",
         "Transport" => "Наземный, морской и воздушный транспорт",
+        "Extraction" => "Добыча ресурсов",
         _ => tag
     };
 
@@ -801,15 +992,74 @@ public partial class MainWindow : Window
     {
         "Roads" => new[] { "Грунтовая", "Асфальт", "Магистраль", "Мост", "Перекрёсток", "Снести" },
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
-        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase" },
+        "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
         "Services" => new[] { "EDU_School", "EDU_College", "EDU_University", "EDU_List", "MED_Clinic", "MED_Hospital",
             "MED_PrivateHospital", "MED_Center", "MED_List", "BUILD_Erase" },
-        "Nature" => new[] { "Парк", "Велодорожка", "Прогулка", "Озеленение", "Пруд" },
+        "Nature" => new[] {"Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь", "NAT_Resources" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
+        "Extraction" => new[] { "EXT_Coal", "EXT_Iron", "EXT_Oil", "EXT_Copper", "EXT_Wood", "EXT_Gas", "EXT_Remove" },
+
         _ => Array.Empty<string>()
     };
 
-}
+    private void OpenBudget()
+    {
+        if (!viewModel.EnsureReady("Открытие бюджета"))
+            return;
+
+        if (budgetWindow == null)
+        {
+            budgetWindow = new BudgetWindow(this, viewModel.World!);
+
+            budgetWindow.Closed += (_, _) =>
+            {
+                budgetWindow = null;
+            };
+
+            budgetWindow.Show();
+        }
+        else
+        {
+            budgetWindow.Activate();
+        }
+    }
+    private TaxesWindow? taxesWindow;
+
+    private void OpenTaxes()
+    {
+        if (!viewModel.EnsureReady("Открытие налогов"))
+            return;
+
+        if (taxesWindow == null)
+        {
+            taxesWindow = new TaxesWindow(this, viewModel.World!);
+
+            taxesWindow.Closed += (_, _) =>
+            {
+                taxesWindow = null;
+            };
+
+            taxesWindow.Show();
+        }
+        else
+        {
+            taxesWindow.Activate();
+        }
+    }
+
+
+    private void OpenExtraction_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && vm.World != null && vm.World.ExtractionSystem != null)
+        {
+            var extractionVm = new ExtractionViewModel(vm.World.ExtractionSystem, vm.World);
+            var window = new ExtractionWindow { DataContext = extractionVm, Owner = this };
+            window.Show();
+        }
+    }
+
+} 
+

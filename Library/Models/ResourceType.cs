@@ -8,5 +8,7 @@ public enum ResourceType : byte
     Iron,
     Copper,
     Oil,
-    Gas
+    Gas,
+    Coal,   
+    Wood
 }
