@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Library.Incidents;
 using Library.Models;
 
 namespace CityFoundation.Rendering;
@@ -14,7 +15,7 @@ public sealed class NatureMapLayer : FrameworkElement
     private readonly Dictionary<(int X, int Y), DrawingVisual> cache = new();
     private readonly HashSet<RoadCell> occupied = new();
     private readonly Drawing[] trees;
-    private long roadRevision = -1;
+    private long roadRevision = -1, treeFallRevision = -1;
     private int buildingCount = -1;
     private Rect view;
     private bool detail;
@@ -27,12 +28,20 @@ public sealed class NatureMapLayer : FrameworkElement
     }
     protected override int VisualChildrenCount => visuals.Count;
     protected override Visual GetVisualChild(int index) => visuals[index];
+    internal TornadoTree? PickTornadoTree(Point point)
+    {
+        for (int i = visuals.Count - 1; i >= 0; i--)
+            if (IncidentTreeArt.Pick((DrawingVisual)visuals[i], point) is { } tree) return tree;
+        return null;
+    }
     public void SetDetail(bool enabled) { if (detail == enabled) return; detail = enabled; previous = null; UpdatePatches(); }
     public void SetView(Rect groundBounds) { view = groundBounds; UpdatePatches(); }
     public void RefreshObstacles()
     {
-        if (roadRevision == world.RoadNetwork.Revision && buildingCount == world.City.Buildings.Count) return;
+        if (roadRevision == world.RoadNetwork.Revision && buildingCount == world.City.Buildings.Count &&
+            treeFallRevision == world.City.Incidents.TreeFallRevision) return;
         roadRevision = world.RoadNetwork.Revision; buildingCount = world.City.Buildings.Count;
+        treeFallRevision = world.City.Incidents.TreeFallRevision;
         occupied.Clear();
         foreach (var road in world.Roads) occupied.Add(road.Cell);
         foreach (var building in world.City.Buildings) occupied.Add(building.Cell);
@@ -77,7 +86,12 @@ public sealed class NatureMapLayer : FrameworkElement
         candidates.Sort((a, b) => (a.X + a.Y).CompareTo(b.X + b.Y));
         foreach (var tree in candidates)
         {
-            var matrix = IsometricProjection.UprightMatrix; matrix.Translate(tree.X * pixel, tree.Y * pixel);
+            if (world.City.Incidents.RemovedGeneratedTrees.Contains(new(tree.X, tree.Y))) continue;
+            var fall = world.City.Incidents.GeneratedTreeFallDirection(tree.X, tree.Y, world.Seed);
+            var matrix = IncidentTreeArt.SpriteTransform(fall);
+            matrix.Translate(tree.X * pixel, tree.Y * pixel);
+            if (fall.HasValue)
+                IncidentTreeArt.Register(visual, new(new(tree.X, tree.Y), (TreeModelType)tree.Variant), matrix, trees[tree.Variant].Bounds);
             dc.PushTransform(new MatrixTransform(matrix)); dc.DrawDrawing(trees[tree.Variant]); dc.Pop();
         }
         return visual;

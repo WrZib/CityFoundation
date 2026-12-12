@@ -30,6 +30,8 @@ public partial class WorldMapRenderer
     private static readonly Lazy<Drawing[]> FallenTreeSprites = new(() =>
         Enumerable.Range(0, 3).Select(type => StylizedArt.Tree(type, 1)).ToArray());
     public event Action<Guid>? IncidentSelected;
+    internal event Action<TornadoTree>? TornadoTreeSelected;
+    internal event Action<RoadCell>? TornadoGroundSelected;
 
     internal void SetIncidentVehicleLabels(IReadOnlyDictionary<Guid, string> labels)
     {
@@ -237,9 +239,27 @@ public partial class WorldMapRenderer
             }
 
         id ??= PickFallenTree(world, screen);
-        if (id is not { } selected) return false;
-        IncidentSelected.Invoke(selected);
-        return true;
+        if (id is { } selected)
+        {
+            IncidentSelected.Invoke(selected);
+            return true;
+        }
+        var ground = ViewToGround(screen);
+        var tree = meshScene != null ? meshScene.PickTornadoTree(screen) :
+            natureObjectsLayer?.PickTornadoTree(ground) ?? natureLayer?.PickTornadoTree(ground);
+        if (tree is { } fallen && TornadoTreeSelected != null)
+        {
+            TornadoTreeSelected.Invoke(fallen);
+            return true;
+        }
+        if (TornadoGroundSelected != null && state.BareGround.Count != 0 &&
+            PickConstructionCell(screen) is { } cell && state.BareGround.Contains(cell) &&
+            PickBuildingCell(screen, cycle: false) == null && (meshScene?.IsVisibleTornadoGround(cell) ?? true))
+        {
+            TornadoGroundSelected.Invoke(cell);
+            return true;
+        }
+        return false;
     }
 
     private Guid? PickIncidentMarker(World world, Point screen)
@@ -297,7 +317,8 @@ public partial class WorldMapRenderer
     private void RefreshIncidentVisuals(bool force = true)
     {
         if (currentWorld is not { } world) return;
-        if (meshScene == null && content.Visibility == Visibility.Visible && world.City.Incidents.BareGround.Count != 0)
+        if (meshScene == null && content.Visibility == Visibility.Visible &&
+            (world.City.Incidents.BareGround.Count != 0 || incidentGround != null && content.Children.Contains(incidentGround)))
         {
             if (incidentGround == null || !content.Children.Contains(incidentGround))
             {
@@ -320,11 +341,13 @@ public partial class WorldMapRenderer
     private sealed class IncidentGroundLayer(World world) : FrameworkElement
     {
         private int count = -1;
+        private long revision = -1;
         internal bool Refresh()
         {
             int current = world.City.Incidents.BareGround.Count;
-            if (count == current) return false;
+            if (count == current && revision == world.City.Incidents.GroundRevision) return false;
             count = current;
+            revision = world.City.Incidents.GroundRevision;
             InvalidateVisual();
             return true;
         }

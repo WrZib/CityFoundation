@@ -50,7 +50,10 @@ public sealed class WoodworkingSystem : ISimulationSystem
     public static void Repair(World world, Guid buildingId)
     {
         var complex = Find(world, buildingId) ?? throw new InvalidOperationException("Комплекс снесён.");
+        ApplyWear(world, complex);
+        double before = complex.Wear;
         ApplyWear(world, complex, -RepairAmount);
+        Library.Incidents.TornadoAftermath.RecordRepair(world, buildingId, before - complex.Wear);
         world.City.Log(world.Clock.Now, $"Деревообрабатывающий комплекс отремонтирован. Износ {complex.Wear:F1}%.");
     }
 

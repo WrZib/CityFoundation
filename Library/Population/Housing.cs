@@ -234,7 +234,9 @@ public static class HousingService
         HousingWearSystem.Accrue(world, home);
 
         // Уменьшаем износ, но не ниже нуля
-        home.Housing.Wear = Math.Max(0, home.Housing.Wear - percentagePoints);
+        double before = home.Housing.Wear;
+        home.Housing.Wear = Math.Max(0, before - percentagePoints);
+        Library.Incidents.TornadoAftermath.RecordRepair(world, homeId, before - home.Housing.Wear);
 
         world.City.Revision++; // Уведомляем город об изменениях
         world.City.Log(world.Clock.Now, $"Ремонт: {home.Name}, износ {home.Housing.Wear:F1}%.");

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using Library.Incidents;
 using Library.Construction;
 using Library.Models;
 using Library.Population;
@@ -43,8 +44,9 @@ public sealed partial class TerrainMeshScene
     {
         public (long Roads, long City, bool Grid) RoadStamp = (-1, -1, false);
         public Model3DGroup? Roads;
-        public (long Roads, long City, bool Trees) NatureStamp = (-1, -1, false);
+        public (long Roads, long City, bool Trees, long TreeFall) NatureStamp = (-1, -1, false, -1);
         public Model3DGroup? Nature;
+        public readonly List<(TornadoTree Tree, Rect3D Bounds)> TornadoTrees = new();
         public Model3DGroup? Resources;
     }
     private readonly ConditionalWeakTable<Patch, PatchDecoration> decorations = new();
@@ -515,15 +517,18 @@ public sealed partial class TerrainMeshScene
     private void RebuildNature()
     {
         drawnTreeFallRevision = world.City.Incidents.TreeFallRevision;
+        tornadoTreeBounds.Clear();
         var group = new Model3DGroup();
         var occupied = world.Roads.Select(r => r.Cell).Concat(world.City.Buildings.Select(b => b.Cell)).ToHashSet();
         foreach (var patch in visible)
         {
             var cached = decorations.GetOrCreateValue(patch);
-            var stamp = (world.RoadNetwork.Revision, world.City.Revision, Zoom >= 3);
+            var stamp = (world.RoadNetwork.Revision, world.City.Revision, Zoom >= 3, drawnTreeFallRevision);
             if (cached.Nature == null || cached.NatureStamp != stamp)
             {
                 var batch = new MeshPrimitives();
+                var nature = new Model3DGroup();
+                cached.TornadoTrees.Clear();
                 if (Zoom >= 3)
                     for (int x = patch.Mesh.X * 128 + 6; x < Math.Min(Field.Width, (patch.Mesh.X + 1) * 128); x += 16)
                         for (int y = patch.Mesh.Y * 128 + 6; y < Math.Min(Field.Height, (patch.Mesh.Y + 1) * 128); y += 16)
@@ -533,12 +538,22 @@ public sealed partial class TerrainMeshScene
                             int cx = x / 5, cy = y / 5; bool blocked = false;
                             for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (occupied.Contains(new(cx + dx, cy + dy))) blocked = true;
                             if (blocked) continue; double px = x / 5.0, pz = y / 5.0, h = SurfaceHeight(px, pz);
+                            if (world.City.Incidents.RemovedGeneratedTrees.Contains(new(x, y))) continue;
+                            if (world.City.Incidents.GeneratedTreeFallDirection(x, y, world.Seed) is { } direction)
+                            {
+                                var fallen = LayGeneratedTree(px, pz, random, direction);
+                                nature.Children.Add(fallen);
+                                cached.TornadoTrees.Add((new(new(x, y), TreeModelType.Spruce), fallen.Bounds));
+                                continue;
+                            }
                             batch.Box(px - .023, pz - .023, px + .023, pz + .023, h, h + .38, Color.FromRgb(116, 100, 74), Color.FromRgb(116, 100, 74));
                             batch.Cone(px, pz, h + .17, .25, .65, random < .3 ? Color.FromRgb(91, 128, 102) : Color.FromRgb(129, 152, 107));
                         }
-                cached.Nature = batch.Finish(); cached.NatureStamp = stamp; NaturePatchBuildCount++;
+                nature.Children.Add(batch.Finish()); nature.Freeze();
+                cached.Nature = nature; cached.NatureStamp = stamp; NaturePatchBuildCount++;
             }
             group.Children.Add(cached.Nature);
+            tornadoTreeBounds.AddRange(cached.TornadoTrees);
         }
         var placedObjects = new MeshPrimitives();
 
@@ -667,7 +682,9 @@ public sealed partial class TerrainMeshScene
             if (tree.FallDirection is { } direction)
             {
                 double angle = direction * Math.PI / 4;
-                group.Children.Add(LayTree(model, x, z, new(Math.Cos(angle), 0, Math.Sin(angle))));
+                var fallen = LayTree(model, x, z, new(Math.Cos(angle), 0, Math.Sin(angle)));
+                group.Children.Add(fallen);
+                tornadoTreeBounds.Add((new(new(tree.X, tree.Y), tree.Type, tree.Id), fallen.Bounds));
             }
             else group.Children.Add(PlaceTree(model, new(x, SurfaceHeight(x, z), z)));
         }

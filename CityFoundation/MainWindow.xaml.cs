@@ -120,6 +120,8 @@ public partial class MainWindow : Window
         renderer.ResidentSelected += viewModel.SelectResident;
         renderer.BuildingSelected += OpenBuildingCard;
         renderer.IncidentSelected += id => OpenIncidents(null, id);
+        renderer.TornadoTreeSelected += OpenTornadoTree;
+        renderer.TornadoGroundSelected += OpenTornadoGround;
         renderer.FeedbackRequested += (level, title, reason) => viewModel.Notifications.Publish(level, title, reason);
         await RunOperationAsync("Подготовка мира...", async () =>
         {
@@ -144,6 +146,7 @@ public partial class MainWindow : Window
 
     private async Task RenderWorldAsync()
     {
+        aftermathCard?.Close();
         woodworkingCard?.Close();
         incidentWindow?.Close();
         housingCard?.Close(); housingCard = null;

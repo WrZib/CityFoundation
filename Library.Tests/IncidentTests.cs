@@ -1,5 +1,6 @@
 using System.IO;
 using Library.Incidents;
+using Library.Industry;
 using Library.Models;
 using Library.Persistence;
 using Library.Population;
@@ -33,6 +34,8 @@ public sealed class IncidentTests
         Assert.DoesNotContain(new RoadCell(18, 12), world.City.Incidents.BareGround);
         Assert.InRange(affectedTree.FallDirection!.Value, 0, 7);
         Assert.False(outsideTree.IsFallen);
+        Assert.InRange(world.City.Incidents.GeneratedTreeFallDirection(92, 62, world.Seed)!.Value, 0, 7);
+        Assert.Null(world.City.Incidents.GeneratedTreeFallDirection(92, 67, world.Seed));
         Assert.Empty(world.City.Incidents.FallenTrees);
 
         Assert.True(IncidentService.Resolve(world, tornado.Id));
@@ -193,6 +196,78 @@ public sealed class IncidentTests
     }
 
     [Fact]
+    public void TornadoCleanupActsOnIndividualTreesAndOnlyTheSelectedGroundCell()
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var planted = new NaturePlacementService(world).PlaceTree(22, 23, TreeModelType.Poplar);
+        IncidentService.StartTornado(world, [new(20, 22), new(24, 22)], 4, 45);
+        city.Engine().AdvanceGameTime(TimeSpan.FromMinutes(2));
+        var state = world.City.Incidents;
+        var plantedTarget = new TornadoTree(new(22, 23), planted.Type, planted.Id);
+        Assert.True(TornadoAftermath.ResolveTree(world, plantedTarget, restore: true));
+        Assert.False(planted.IsFallen);
+        Assert.False(TornadoAftermath.ResolveTree(world, plantedTarget, restore: false));
+
+        var first = new TornadoTree(new(112, 117), TreeModelType.Spruce);
+        var second = new TornadoTree(new(113, 117), TreeModelType.Spruce);
+        Assert.True(TornadoAftermath.ResolveTree(world, first, restore: true));
+        Assert.Null(state.GeneratedTreeFallDirection(112, 117, world.Seed));
+        Assert.NotNull(state.GeneratedTreeFallDirection(113, 117, world.Seed));
+        Assert.True(TornadoAftermath.ResolveTree(world, second, restore: false));
+        Assert.Contains(second.Position, state.RemovedGeneratedTrees);
+
+        Assert.True(TornadoAftermath.RestoreGround(world, new(22, 22)));
+        Assert.DoesNotContain(new RoadCell(22, 22), state.BareGround);
+        Assert.Contains(new RoadCell(23, 22), state.BareGround);
+        Assert.False(TornadoAftermath.RestoreGround(world, new(22, 22)));
+        long groundRevision = state.GroundRevision;
+        Assert.True(TornadoAftermath.RestoreAllGround(world));
+        Assert.Empty(state.BareGround);
+        Assert.Equal(groundRevision + 1, state.GroundRevision);
+        Assert.False(TornadoAftermath.RestoreAllGround(world));
+        Assert.Contains(first.Position, state.RestoredGeneratedTrees);
+        Assert.Contains(second.Position, state.RemovedGeneratedTrees);
+    }
+
+    [Fact]
+    public void FullTornadoCleanupRestoresTreesAndGroundAndSubtractsOnlyUnrepairedDamage()
+    {
+        var city = new TestCity();
+        var world = city.World;
+        var home = new CityBuildingService().PlaceHome(world, new(18, 11), HousingType.Detached, 1);
+        home.Housing!.Wear = 93;
+        var complexBuilding = WoodworkingSystem.Place(world, new(20, 11));
+        var complex = WoodworkingSystem.Find(world, complexBuilding.Id)!;
+        complex.Wear = 30;
+        var planted = new NaturePlacementService(world).PlaceTree(22, 12, TreeModelType.Poplar);
+        IncidentService.StartTornado(world, [new(14, 11), new(26, 11)], 3, 90);
+        Assert.False(TornadoAftermath.RestoreAll(world));
+        city.Engine().AdvanceGameTime(TimeSpan.FromMinutes(2));
+        var state = world.City.Incidents;
+        Assert.Empty(state.Tornadoes);
+        Assert.Equal(100, home.Housing.Wear);
+        Assert.InRange(state.TornadoWear[home.Id], 6.99, 7);
+        Assert.True(planted.IsFallen);
+        Assert.NotEmpty(state.BareGround);
+
+        HousingService.Repair(world, home.Id, 4);
+        Assert.InRange(state.TornadoWear[home.Id], 2.99, 3);
+        var deleted = new TornadoTree(new(112, 62), TreeModelType.Spruce);
+        Assert.True(TornadoAftermath.ResolveTree(world, deleted, restore: false));
+        Assert.True(TornadoAftermath.RestoreAll(world));
+
+        Assert.InRange(home.Housing.Wear, 93, 93.01);
+        Assert.InRange(complex.Wear, 30, 30.01);
+        Assert.False(planted.IsFallen);
+        Assert.Empty(state.GeneratedTreeFallCells);
+        Assert.Contains(deleted.Position, state.RemovedGeneratedTrees);
+        Assert.Empty(state.BareGround);
+        Assert.Empty(state.TornadoWear);
+        Assert.False(TornadoAftermath.RestoreAll(world));
+    }
+
+    [Fact]
     public void SaveRestoresAllActiveIncidentsAndRoadClosure()
     {
         var city = new TestCity();
@@ -205,6 +280,8 @@ public sealed class IncidentTests
         var tornado = IncidentService.StartTornado(world, [new(20, 22), new(80, 22)], 4, 45);
         city.Engine().AdvanceGameTime(TimeSpan.FromSeconds(20));
         Assert.True(tornadoTree.IsFallen);
+        Assert.True(TornadoAftermath.ResolveTree(world, new(new(113, 117), TreeModelType.Spruce), restore: true));
+        Assert.True(TornadoAftermath.ResolveTree(world, new(new(114, 117), TreeModelType.Spruce), restore: false));
         string path = Path.Combine(Path.GetTempPath(), $"city-incidents-{Guid.NewGuid():N}.sav");
         try
         {
@@ -219,6 +296,12 @@ public sealed class IncidentTests
             Assert.Equal(tornado.Position, loadedTornado.Position);
             Assert.Equal(tornado.Route, loadedTornado.Route);
             Assert.True(loaded.City.Incidents.BareGround.SetEquals(world.City.Incidents.BareGround));
+            Assert.NotEmpty(loaded.City.Incidents.GeneratedTreeFallCells);
+            Assert.True(loaded.City.Incidents.GeneratedTreeFallCells.SetEquals(world.City.Incidents.GeneratedTreeFallCells));
+            Assert.Contains(new RoadCell(113, 117), loaded.City.Incidents.RestoredGeneratedTrees);
+            Assert.Contains(new RoadCell(114, 117), loaded.City.Incidents.RemovedGeneratedTrees);
+            Assert.Equal(world.City.Incidents.GeneratedTreeFallDirection(112, 117, world.Seed),
+                loaded.City.Incidents.GeneratedTreeFallDirection(112, 117, loaded.Seed));
             Assert.Equal(tornado.StartedAt, loadedTornado.StartedAt);
             Assert.Equal(tornadoTree.FallDirection, Assert.Single(loaded.PlacedTrees).FallDirection);
             var restoredTree = IncidentService.RestoreFallenTree(loaded, closure.Id);

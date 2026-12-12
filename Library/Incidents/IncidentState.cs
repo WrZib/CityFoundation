@@ -10,7 +10,18 @@ public sealed class IncidentState
     public List<VehicleBreakdown> Breakdowns { get; set; } = new();
     public List<DumpSite> Dumps { get; set; } = new();
     public HashSet<RoadCell> BareGround { get; set; } = new();
+    public HashSet<RoadCell> GeneratedTreeFallCells { get; set; } = new();
+    public HashSet<RoadCell> RestoredGeneratedTrees { get; set; } = new();
+    public HashSet<RoadCell> RemovedGeneratedTrees { get; set; } = new();
+    public Dictionary<Guid, double> TornadoWear { get; set; } = new();
     [System.Text.Json.Serialization.JsonIgnore] public long TreeFallRevision { get; internal set; }
+    [System.Text.Json.Serialization.JsonIgnore] public long GroundRevision { get; internal set; }
+
+    public int? GeneratedTreeFallDirection(int x, int y, int seed) =>
+        GeneratedTreeFallCells.Contains(new(x / ConstructionGrid.CellSize, y / ConstructionGrid.CellSize)) &&
+            !RestoredGeneratedTrees.Contains(new(x, y)) && !RemovedGeneratedTrees.Contains(new(x, y))
+            ? unchecked((int)((uint)(x * 374761393 ^ y * 668265263 ^ seed) >> 17) & 7)
+            : null;
 
     public bool IsBroken(Guid vehicleId)
     {
@@ -30,7 +41,8 @@ public sealed class IncidentState
     {
         var state = world.City.Incidents;
         if (state?.Tornadoes == null || state.FallenTrees == null || state.Breakdowns == null ||
-            state.Dumps == null || state.BareGround == null)
+            state.Dumps == null || state.BareGround == null || state.GeneratedTreeFallCells == null ||
+            state.RestoredGeneratedTrees == null || state.RemovedGeneratedTrees == null || state.TornadoWear == null)
             throw new InvalidDataException("Отсутствуют данные инцидентов.");
 
         var ids = new HashSet<Guid>();
@@ -38,7 +50,12 @@ public sealed class IncidentState
         var dumpCells = new HashSet<RoadCell>();
         var brokenVehicles = new HashSet<Guid>();
         var vehicles = world.City.Vehicles.Select(vehicle => vehicle.Id).ToHashSet();
-        if (state.BareGround.Any(cell => !Inside(cell)) ||
+        if (state.BareGround.Any(cell => !Inside(cell)) || state.GeneratedTreeFallCells.Any(cell => !Inside(cell)) ||
+            state.RestoredGeneratedTrees.Overlaps(state.RemovedGeneratedTrees) ||
+            state.RemovedGeneratedTrees.Any(point => !InsideTerrain(point)) ||
+            state.RestoredGeneratedTrees.Any(point => !InsideTerrain(point) ||
+                !state.GeneratedTreeFallCells.Contains(new(point.X / ConstructionGrid.CellSize, point.Y / ConstructionGrid.CellSize))) ||
+            state.TornadoWear.Any(entry => entry.Key == Guid.Empty || !double.IsFinite(entry.Value) || entry.Value is <= 0 or > 100) ||
             state.Tornadoes.Any(item => item == null || !AddId(item.Id) || !ValidTornado(item)) ||
             state.FallenTrees.Any(item => item == null || !AddId(item.Id) || !roadCells.Add(item.Road) ||
                 !Inside(item.Road) || !Inside(item.Source) || !RoadNetwork.AdjacentCells(item.Source).Contains(item.Road) ||
@@ -52,6 +69,7 @@ public sealed class IncidentState
 
         bool AddId(Guid id) => id != Guid.Empty && ids.Add(id);
         bool Inside(RoadCell cell) => IncidentService.Inside(world, cell);
+        bool InsideTerrain(RoadCell point) => (uint)point.X < world.TotalCellWidth && (uint)point.Y < world.TotalCellHeight;
         bool ValidDate(DateTime? date) => date is null || date >= Simulation.GameClock.Epoch && date <= world.Clock.Now;
         bool ValidTornado(Tornado item) =>
             item.Route != null && item.Route.Count is >= 2 and <= IncidentService.MaxRoutePoints && item.Route.All(Inside) &&

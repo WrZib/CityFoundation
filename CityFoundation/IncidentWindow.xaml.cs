@@ -217,6 +217,18 @@ public partial class IncidentWindow : Window
         Refresh();
     }
 
+    private void RestoreTornadoAftermath_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Ready()) return;
+        if (TornadoAftermath.RestoreAll(world))
+        {
+            city.RefreshAfterIncident();
+            Feedback.Text = "Последствия торнадо устранены.";
+        }
+        else Feedback.Text = "Последствий торнадо для восстановления нет.";
+        Refresh();
+    }
+
     private void RestoreTree_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready() || ActiveList.SelectedItem is not IncidentRow { CanRestoreTree: true } row) return;
@@ -243,12 +255,18 @@ public partial class IncidentWindow : Window
         if (position is { } target) renderer.FocusPosition(target);
     }
 
-    internal void SelectIncident(Guid id) => Refresh(id);
+    internal void SelectIncident(Guid id)
+    {
+        if (scenario != Scenario.Tornado && world.City.Incidents.Tornadoes.Exists(tornado => tornado.Id == id))
+            LocateScenario(Scenario.Tornado);
+        Refresh(id);
+    }
 
     private void Refresh(Guid? selectId = null)
     {
         if (!city.IsReady || !ReferenceEquals(city.World, world)) return;
         var state = world.City.Incidents;
+        RestoreTornadoAftermath.IsEnabled = state.Tornadoes.Count == 0;
         if (scenario == Scenario.Breakdown)
         {
             var vehicles = world.City.Vehicles

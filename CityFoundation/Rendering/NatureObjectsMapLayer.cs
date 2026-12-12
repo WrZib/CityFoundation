@@ -1,6 +1,7 @@
 ﻿
 using System.Windows;
 using System.Windows.Media;
+using Library.Incidents;
 using Library.Models;
 
 namespace CityFoundation.Rendering;
@@ -28,6 +29,7 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
     }
 
     protected override int VisualChildrenCount => visuals.Count;
+    internal TornadoTree? PickTornadoTree(Point point) => IncidentTreeArt.Pick(drawing, point);
 
     protected override Visual GetVisualChild(int index)
     {
@@ -58,17 +60,14 @@ public sealed class NatureObjectsMapLayer : FrameworkElement
         {
             DrawArea(dc, pond, Color.FromRgb(65, 155, 205));
         }
+        IncidentTreeArt.Clear(drawing);
         foreach (var tree in world.PlacedTrees.OrderBy(tree => tree.X + tree.Y))
         {
             if ((uint)tree.Type >= trees.Length) continue;
-            var matrix = IsometricProjection.UprightMatrix;
-            if (tree.FallDirection is { } direction)
-            {
-                double angle = direction * Math.PI / 4;
-                double dx = Math.Cos(angle), dy = Math.Sin(angle);
-                matrix = new(dy, -dx, -dx, -dy, 0, 0);
-            }
+            var matrix = IncidentTreeArt.SpriteTransform(tree.FallDirection);
             matrix.Translate((tree.X + .5) * cellPixels, (tree.Y + .5) * cellPixels);
+            if (tree.IsFallen)
+                IncidentTreeArt.Register(drawing, new(new(tree.X, tree.Y), tree.Type, tree.Id), matrix, trees[(int)tree.Type].Bounds);
             dc.PushTransform(new MatrixTransform(matrix));
             dc.DrawDrawing(trees[(int)tree.Type]);
             dc.Pop();

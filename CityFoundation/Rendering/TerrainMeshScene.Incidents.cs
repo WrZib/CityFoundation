@@ -1,6 +1,7 @@
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows;
+using Library.Incidents;
 using Library.Models;
 
 namespace CityFoundation.Rendering;
@@ -8,6 +9,7 @@ namespace CityFoundation.Rendering;
 public sealed partial class TerrainMeshScene
 {
     private int bareGroundCount;
+    private long bareGroundRevision = -1;
     private long bareGroundRoadRevision;
     private long drawnTreeFallRevision;
     private Dictionary<(int X, int Y), Patch>? bareGroundPatches;
@@ -18,13 +20,22 @@ public sealed partial class TerrainMeshScene
         MakeTree(.14, .85, Color.FromRgb(65, 125, 80), 8)
     ]);
     private readonly List<(Guid Id, Rect3D Bounds)> fallenTreeBounds = new();
+    private readonly List<(TornadoTree Tree, Rect3D Bounds)> tornadoTreeBounds = new();
 
     private void RefreshIncidentGround()
     {
         var cells = world.City.Incidents.BareGround;
-        if (cells.Count == 0 || cells.Count == bareGroundCount && bareGroundRoadRevision == world.RoadNetwork.Revision &&
+        if (cells.Count == 0)
+        {
+            incidentGround.Content = null;
+            bareGroundCount = 0;
+            return;
+        }
+        if (cells.Count == bareGroundCount && bareGroundRevision == world.City.Incidents.GroundRevision &&
+            bareGroundRoadRevision == world.RoadNetwork.Revision &&
             ReferenceEquals(bareGroundPatches, visibleLookup)) return;
         bareGroundCount = cells.Count;
+        bareGroundRevision = world.City.Incidents.GroundRevision;
         bareGroundRoadRevision = world.RoadNetwork.Revision;
         bareGroundPatches = visibleLookup;
         var ground = new MeshPrimitives();
@@ -95,6 +106,17 @@ public sealed partial class TerrainMeshScene
         }
     }
 
+    private Model3DGroup LayGeneratedTree(double x, double z, double variant, int fall)
+    {
+        var mesh = new MeshPrimitives();
+        var bark = Color.FromRgb(116, 100, 74);
+        mesh.Box(-.023, -.023, .023, .023, 0, .38, bark, bark);
+        mesh.Cone(0, 0, .17, .25, .65,
+            variant < .3 ? Color.FromRgb(91, 128, 102) : Color.FromRgb(129, 152, 107));
+        double angle = fall * Math.PI / 4;
+        return LayTree(mesh.Finish(), x, z, new(Math.Cos(angle), 0, Math.Sin(angle)));
+    }
+
     private Model3DGroup LayTree(Model3DGroup mesh, double x, double z, Vector3D direction)
     {
         double baseHeight = Math.Max(SurfaceHeight(x, z), SurfaceHeight(x + direction.X * .5, z + direction.Z * .5));
@@ -119,4 +141,25 @@ public sealed partial class TerrainMeshScene
             }
         return result;
     }
+
+    internal TornadoTree? PickTornadoTree(Point screen)
+    {
+        if (tornadoTreeBounds.Count == 0) return null;
+        var ray = Ray(screen);
+        double nearest = PickGround(screen) is { } ground ? (ground - ray.Origin).Length + .02 : double.PositiveInfinity;
+        foreach (var building in buildingBoxes)
+            if (MeshPrimitives.RayBox(ray.Origin, ray.Direction, building.Box) is { } distance && distance < nearest)
+                nearest = distance;
+        TornadoTree? result = null;
+        foreach (var (tree, bounds) in tornadoTreeBounds)
+            if (MeshPrimitives.RayBox(ray.Origin, ray.Direction, bounds) is { } distance && distance < nearest)
+            {
+                nearest = distance;
+                result = tree;
+            }
+        return result;
+    }
+
+    internal bool IsVisibleTornadoGround(RoadCell cell) =>
+        !world.RoadNetwork.Roads.ContainsKey(cell) && !CoveredBy(world.BicyclePaths, cell) && !CoveredBy(world.Ponds, cell);
 }

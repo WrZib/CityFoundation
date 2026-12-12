@@ -68,11 +68,16 @@ public sealed class IncidentSystem : ISimulationSystem
                 if (distanceSquared > effectDistanceSquared) continue;
 
                 var cell = new RoadCell(x, y);
-                if (buildings.TryGetValue(cell, out var building) && tornado.DamagedBuildings.Add(building.Id))
+                if (state.GeneratedTreeFallCells.Add(cell)) state.TreeFallRevision++;
+                if (state.RestoredGeneratedTrees.Count != 0)
                 {
-                    if (building.Housing != null) HousingService.ApplyDamage(world, building.Id, tornado.WearDamage);
-                    else WoodworkingSystem.ApplyWear(world, complexes[building.Id], tornado.WearDamage);
+                    var (gx, gy) = grid.GetWorldPosition(x, y);
+                    for (int tx = gx; tx < gx + ConstructionGrid.CellSize; tx++)
+                        for (int ty = gy; ty < gy + ConstructionGrid.CellSize; ty++)
+                            if (state.RestoredGeneratedTrees.Remove(new(tx, ty))) state.TreeFallRevision++;
                 }
+                if (buildings.TryGetValue(cell, out var building) && tornado.DamagedBuildings.Add(building.Id))
+                    TornadoAftermath.ApplyBuildingDamage(world, building, complexes.GetValueOrDefault(building.Id), tornado.WearDamage);
                 foreach (var tree in trees[cell])
                     if (!tree.IsFallen)
                     {
@@ -82,7 +87,7 @@ public sealed class IncidentSystem : ISimulationSystem
                 if (distanceSquared > scarDistanceSquared || bareGround.Contains(cell)) continue;
                 var (groundX, groundY) = grid.GetWorldPosition(x, y);
                 if (world.GetCell(groundX + 2, groundY + 2) is { Terrain: TerrainType.Plains or TerrainType.Forest or TerrainType.Hills })
-                    bareGround.Add(cell);
+                    if (bareGround.Add(cell)) state.GroundRevision++;
             }
     }
 }

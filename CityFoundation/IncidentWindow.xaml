@@ -27,6 +27,10 @@
                 <Button Content="Нарисовать маршрут" Click="DrawRoute_Click"/>
                 <Button x:Name="StartButton" Content="Запустить" Click="Start_Click" IsEnabled="False"/>
             </WrapPanel>
+            <Button x:Name="RestoreTornadoAftermath" Content="Устранить последствия торнадо"
+                    HorizontalAlignment="Left" Click="RestoreTornadoAftermath_Click"
+                    ToolTipService.ShowOnDisabled="True"
+                    ToolTip="После завершения торнадо вернёт поваленные деревья на место, устранит повреждения зданий и восстановит травяной покров по всей карте."/>
         </StackPanel>
         <StackPanel x:Name="DumpControls">
             <Label Content="Радиус, кл." Target="{Binding ElementName=Radius}" Foreground="{StaticResource ModuleText}"/>
