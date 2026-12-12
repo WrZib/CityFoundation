@@ -46,21 +46,7 @@ public class ExtractionViewModel : INotifyPropertyChanged
         // Тестовые данные, если месторождений нет
         if (Deposits.Count == 0)
         {
-            Deposits.Add(new ResourceDeposit
-            {
-                Id = 1,
-                Type = ResourceType.Coal,
-                CenterX = 10,
-                CenterY = 10,
-                RadiusCells = 5,
-                AreaCells = 100,
-                TotalAmount = 1000,
-                RemainingAmount = 1000,
-                Richness = 0.8,
-                DepthMeters = 50,
-                ShapeSeed = 1,
-                SizeMeters = 100
-            });
+            
             Deposits.Add(new ResourceDeposit
             {
                 Id = 2,

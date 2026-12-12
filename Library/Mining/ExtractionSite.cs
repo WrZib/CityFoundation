@@ -8,6 +8,7 @@ namespace Library.Mining;
 /// </summary>
 public class ExtractionSite
 {
+    public Guid BuildingId { get; set; }
     public Guid Id { get; set; }
     public int DepositId { get; set; } // Ссылка на ResourceDeposit.Id
     public int CenterX { get; set; }

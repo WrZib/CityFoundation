@@ -171,7 +171,7 @@ public partial class IndustryFacilityCardWindow : Window
     };
     private static string PowerName(PowerSource source) => source switch
     {
-        PowerSource.Coal => "Угольная", PowerSource.Oil => "Нефтяная", PowerSource.Gas => "Газовая",
+        PowerSource.Oil => "Нефтяная", PowerSource.Gas => "Газовая",
         PowerSource.Wind => "Ветровая", PowerSource.Solar => "Солнечная", PowerSource.Hydro => "Гидро",
         _ => source.ToString()
     };

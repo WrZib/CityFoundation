@@ -284,6 +284,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         int startX = cell.X * ConstructionGrid.CellSize;
         int startY = cell.Y * ConstructionGrid.CellSize;
 
+
         // Ищем месторождение непосредственно под строительной клеткой.
         for (int x = startX; x < startX + ConstructionGrid.CellSize && deposit == null; x++)
         {
@@ -300,6 +301,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
                     if (deposit != null)
                         break;
+
                 }
             }
         }
@@ -347,6 +349,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var site = World.ExtractionSystem.CreateSite(deposit, rate);
             site.IsActive = true;
 
+
             World.City.Revision++;
 
             Status = $"Предприятие «{type}» построено в клетке ({cell.X}, {cell.Y}). " +
@@ -358,19 +361,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Угольная шахта.</summary>
-    public void PlaceCoalMine(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Coal, 50);
 
-    /// <summary>Железный рудник.</summary>
     public void PlaceIronMine(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Iron, 40);
 
-    /// <summary>Нефтяная вышка.</summary>
     public void PlaceOilRig(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Oil, 60);
 
-    /// <summary>Медный рудник.</summary>
     public void PlaceCopperMine(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Copper, 45);
 
-    /// <summary>Газовая скважина.</summary>
     public void PlaceGasWell(RoadCell cell) => PlaceExtractionSite(cell, ResourceType.Gas, 55);
 
     public void PlaceWoodMill(RoadCell cell)
@@ -383,7 +380,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var building = service.Place(World, cell, BuildingKind.Workplace);
             building.Name = $"Лесопилка #{building.Id}";
 
-            // Создаём месторождение древесины
             int newDepositId = World.ResourceDeposits.Count > 0
                 ? World.ResourceDeposits.Max(d => d.Id) + 1
                 : 1;
@@ -416,34 +412,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             ReportFailure("Строительство невозможно", ex.Message);
         }
     }
-    public void RemoveExtractionSite(RoadCell cell)
-    {
-        if (World == null || World.ExtractionSystem == null) return;
-
-        var site = World.ExtractionSystem.Sites
-            .FirstOrDefault(s => s.CenterX == cell.X && s.CenterY == cell.Y);
-
-        if (site == null)
-        {
-            ReportFailure("Предприятие не найдено",
-                $"В клетке ({cell.X}, {cell.Y}) нет предприятия добычи для сноса.");
-            return;
-        }
-
-        // Удаляем видимое здание (если оно есть в этой клетке)
-        var building = World.City.Buildings.FirstOrDefault(b => b.Cell == cell);
-        if (building != null)
-        {
-            var service = new CityBuildingService();
-            service.Remove(World, building.Id); // Remove принимает Guid
-        }
-
-        // Удаляем логическую запись о предприятии
-        World.ExtractionSystem.Sites.Remove(site);
-
-        World.City.Revision++;
-        Status = $"Предприятие добычи удалено из клетки ({cell.X}, {cell.Y}).";
-    }
+   
     public void RepairHome(Guid id) => RunCityAction("Ремонт дома", () => HousingService.Repair(World!, id, 25));
     public void RemoveBuilding(RoadCell cell) => RunCityAction("Снос здания", () =>
     {

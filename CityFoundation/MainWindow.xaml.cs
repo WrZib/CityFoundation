@@ -370,14 +370,13 @@ public partial class MainWindow : Window
         "POLICE_Swat" => "База ОМОН · 4 авто",
         "POLICE_Prison" => "Колония (УИС) · 40 мест",
         "POLICE_List" => "Полиция и УИС",
-        "EXT_Coal" => "Угольная шахта",
         "EXT_Iron" => "Железный рудник",
         "EXT_Oil" => "Нефтяная вышка",
         "EXT_Copper" => "Медный рудник",
         "EXT_Wood" => "Лесопилка",
         "EXT_Gas" => "Газовая скважина",
-        "EXT_Remove" => "Снести предприятие",
         "NAT_Resources" => "Природные ресурсы",
+        "EXT_Open" => "Открыть панель",
         _ => tool
     };
 
@@ -530,12 +529,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_activeTool == "EXT_Coal")
-        {
-            renderer?.SetMapTool(cell => viewModel.PlaceCoalMine(cell), groundPlacement: true);
-            viewModel.Status = "Выберите клетку рядом с угольным месторождением.";
-            return;
-        }
         if (_activeTool == "EXT_Iron")
         {
             renderer?.SetMapTool(cell => viewModel.PlaceIronMine(cell), groundPlacement: true);
@@ -566,12 +559,7 @@ public partial class MainWindow : Window
             viewModel.Status = "Выберите клетку рядом с газовым месторождением.";
             return;
         }
-        if (_activeTool == "EXT_Remove")
-        {
-            renderer?.SetMapTool(cell => viewModel.RemoveExtractionSite(cell), groundPlacement: true);
-            viewModel.Status = "Выберите предприятие добычи для сноса.";
-            return;
-        }
+       
 
         if (_activeTool is not ("POP_Demo" or "POP_Bus"))
             viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
@@ -1140,7 +1128,7 @@ public partial class MainWindow : Window
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
         "Economy" => new[] { "Бюджет", "Налоги"},
-        "Extraction" => new[] { "EXT_Coal", "EXT_Iron", "EXT_Oil", "EXT_Copper", "EXT_Wood", "EXT_Gas", "EXT_Remove" },
+        "Extraction" => new[] {"EXT_Iron", "EXT_Oil", "EXT_Copper", "EXT_Wood", "EXT_Gas", "EXT_Open", },
 
         _ => Array.Empty<string>()
     };
@@ -1200,6 +1188,18 @@ public partial class MainWindow : Window
             window.Show();
         }
     }
+    private void OpenExtractionPanel_Click(object sender, RoutedEventArgs e)
+    {
+        if (viewModel.World == null || viewModel.World.ExtractionSystem == null)
+        {
+            viewModel?.ReportFailure("Панель недоступна",
+                "Система добычи не инициализирована. Убедитесь, что мир загружен.");
+            return;
+        }
 
+        var model = new ExtractionViewModel(viewModel.World);
+        var window = new ExtractionWindow(this, model);
+        window.Show();
+    }
 } 
 

@@ -745,7 +745,6 @@ public sealed partial class TerrainMeshScene
                         ResourceType.Copper => Color.FromRgb(205, 125, 65),
                         ResourceType.Oil => Color.FromRgb(65, 60, 55),
                         ResourceType.Gas => Color.FromRgb(135, 95, 175),
-                        ResourceType.Coal => Color.FromRgb(75, 75, 75),
                         _ => Colors.Transparent
                     };
 
