@@ -76,7 +76,7 @@ public partial class IncidentWindow : Window
         {
             Scenario.Tornado => $"Диаметр 1–{IncidentService.MaxDiameter} кл., скорость {IncidentService.MinSpeedKmH}–{IncidentService.MaxSpeedKmH} км/ч.",
             Scenario.FallenTree => "Выберите посаженное дерево. Если рядом несколько дорог, затем выберите, какую перекрыть.",
-            Scenario.Breakdown => "Выберите машину на карте или в списке. В списке камера сразу переместится к выбранной машине.",
+            Scenario.Breakdown => "Выберите автомобиль или автобус. При выборе в списке камера переместится к нему.",
             Scenario.Dump => $"Укажите радиус 1–{IncidentService.MaxDumpRadius} кл. и выберите свободное место на карте.",
             _ => "Выберите активный инцидент, чтобы найти его на карте или устранить."
         };
@@ -287,7 +287,7 @@ public partial class IncidentWindow : Window
         RestoreTornadoAftermath.IsEnabled = state.Tornadoes.Count == 0;
         if (scenario == Scenario.Breakdown)
         {
-            var vehicles = world.City.Vehicles
+            var vehicles = world.City.Vehicles.Where(IncidentService.CanBreakVehicle)
                 .Select(vehicle => new VehicleChoiceRow(vehicle.Id, VehicleLabel(vehicle), state.IsBroken(vehicle.Id))).ToArray();
             if (VehicleChoice.ItemsSource is not IEnumerable<VehicleChoiceRow> previousVehicles || !previousVehicles.SequenceEqual(vehicles))
             {

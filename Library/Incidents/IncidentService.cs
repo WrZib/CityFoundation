@@ -52,12 +52,17 @@ public static class IncidentService
         return incident;
     }
 
+    // Определяет доступные для поломки виды транспорта. Служебные машины продолжают работать штатно.
+    public static bool CanBreakVehicle(Vehicle vehicle) => vehicle.Kind is VehicleKind.Car or VehicleKind.Bus;
+
     // Останавливает машину, сохраняет поломку и помечает текущую поездку как заблокированную до ремонта.
     public static VehicleBreakdown BreakVehicle(World world, Guid vehicleId)
     {
         var state = world.City.Incidents;
         var vehicle = world.City.Vehicles.Find(item => item.Id == vehicleId)
             ?? throw new InvalidOperationException("Выберите автомобиль или автобус.");
+        if (!CanBreakVehicle(vehicle))
+            throw new InvalidOperationException("Поломка доступна только для автомобилей и автобусов.");
         if (state.IsBroken(vehicleId))
             throw new InvalidOperationException("Эта машина уже сломана.");
         var incident = new VehicleBreakdown(world.City.NewId(), vehicleId, world.Clock.Now);

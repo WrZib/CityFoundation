@@ -3,6 +3,7 @@ using Library.Education;
 using Library.Finance;
 using Library.Healthcare;
 using Library.Integration;
+using Library.Incidents;
 using Library.Models;
 using Library.Personnel;
 using Library.Textile;
@@ -116,6 +117,7 @@ public sealed class CityBuildingService
         EducationFacilityService.Remove(world, id);
         FireStationService.Remove(world, id);
         PoliceFacilityService.Remove(world, id);
+        IncidentCleanup.AfterVehicleRemoval(world);
 
         Library.Industry.IndustryService.RemoveForBuilding(world, id);
         world.City.Woodworking.RemoveAll(complex => complex.BuildingId == id);

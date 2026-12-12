@@ -138,10 +138,17 @@ public partial class WorldMapRenderer
         pickIncidentVehicle = true;
         incidentPicker = screen =>
         {
+            if (currentWorld is not { } world) return;
             Guid? picked = incidentOverlay.PickVehicleLabel(screen) ?? PickVehicle(screen);
-            if (picked == null && currentWorld is { } world)
+            if (picked is { } target && !world.City.Vehicles.Any(vehicle =>
+                vehicle.Id == target && IncidentService.CanBreakVehicle(vehicle)))
+            {
+                Feedback(NotificationLevel.Information, "Поломка машины", "Поломка доступна только для автомобилей и автобусов.");
+                return;
+            }
+            if (picked == null)
                 picked = world.City.Vehicles
-                    .Where(vehicle => !vehicle.IsOnRoad && vehicle.Kind != VehicleKind.Bus)
+                    .Where(vehicle => IncidentService.CanBreakVehicle(vehicle) && !vehicle.IsOnRoad && vehicle.Kind != VehicleKind.Bus)
                     .Select(vehicle => (vehicle.Id, Broken: world.City.Incidents.IsBroken(vehicle.Id),
                         Distance: (ProjectIncident(vehicle.Position) - screen).LengthSquared))
                     .Where(item => item.Distance <= 12 * 12)
@@ -446,7 +453,8 @@ public partial class WorldMapRenderer
             foreach (var vehicle in world.City.Vehicles)
             {
                 bool broken = state.IsBroken(vehicle.Id);
-                if (!broken && (!view.pickIncidentVehicle || vehicle.IsOnRoad || vehicle.Kind == VehicleKind.Bus)) continue;
+                if (!broken && (!view.pickIncidentVehicle || !IncidentService.CanBreakVehicle(vehicle) ||
+                    vehicle.IsOnRoad || vehicle.Kind == VehicleKind.Bus)) continue;
                 var p = view.ProjectIncident(vehicle.Position);
                 dc.DrawEllipse(Ink, broken ? Fault : Preview, p, 6, 6);
                 if (broken)

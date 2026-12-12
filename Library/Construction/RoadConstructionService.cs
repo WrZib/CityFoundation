@@ -1,4 +1,5 @@
 using Library.Finance;
+using Library.Incidents;
 using Library.Models;
 using Library.Population;
 
@@ -220,6 +221,7 @@ public sealed class RoadEditSession
         if (erasing && LastResult.HasChanges)
         {
             service.UpdateBuildingsAfterRoadRemoval(original);
+            IncidentCleanup.AfterRoadRemoval(world);
         }
         else if (!erasing && LastResult.HasChanges)
         {

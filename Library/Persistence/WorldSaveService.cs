@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using Library.Incidents;
 using Library.Models;
 using Library.Simulation;
 using Library.Population;
@@ -257,6 +258,7 @@ public sealed class WorldSaveService
 
             ValidateWater(world);
             world.RebuildRoadNetwork();
+            IncidentCleanup.AfterLoad(world);
             return world;
         }
         catch (Exception ex) when (ex is EndOfStreamException or JsonException or ArgumentException or OverflowException)
