@@ -9,6 +9,7 @@ internal static class WoodworkingBuildingModel
     internal const double HalfWidth = .46;
     internal const double HalfDepth = .44;
 
+    // Собирает объёмную модель комплекса из общей схемы здания и двора.
     internal static Model3DGroup Create()
     {
         var mesh = new MeshPrimitives();
@@ -20,6 +21,7 @@ internal static class WoodworkingBuildingModel
         return mesh.Finish();
     }
 
+    // Рисует ту же схему как изометрический спрайт для плоского режима карты.
     internal static Drawing CreateSprite(double unit)
     {
         var sprite = new DrawingGroup();
@@ -31,6 +33,7 @@ internal static class WoodworkingBuildingModel
             context.Pop();
             context.Pop();
 
+            // Рисует три видимые стороны прямоугольного объёма с нужными оттенками.
             void Box(double x0, double z0, double x1, double z1, double low, double high, Color wall, Color top)
             {
                 Polygon(wall, new(x0, low, z1), new(x0, high, z1), new(x1, high, z1), new(x1, low, z1));
@@ -39,8 +42,10 @@ internal static class WoodworkingBuildingModel
                 Polygon(top, new(x0, high, z0), new(x1, high, z0), new(x1, high, z1), new(x0, high, z1));
             }
 
+            // Переводит точки грани на плоскость и рисует из них цветную фигуру.
             void Polygon(Color color, params Point3D[] points)
             {
+                // Переводит трёхмерную точку в координаты изометрического рисунка.
                 static Point Project(Point3D point) => IsometricProjection.Vector(point.X, point.Z, point.Y);
                 var geometry = new StreamGeometry();
                 using (var shape = geometry.Open())
@@ -62,6 +67,7 @@ internal static class WoodworkingBuildingModel
     private delegate void Box(double x0, double z0, double x1, double z1, double low, double high, Color wall, Color top);
     private delegate void Face(Color color, params Point3D[] points);
 
+    // Задаёт расположение и размеры стен, крыши, ворот, досок и брёвен для обоих режимов карты.
     private static void Build(Box box, Face face)
     {
         var yard = Color.FromRgb(172, 161, 136);
@@ -110,6 +116,7 @@ internal static class WoodworkingBuildingModel
             }
         }
 
+        // Добавляет прямоугольную деталь на фасаде или светлый торец бревна.
         void FrontFace(Color color, double left, double right, double bottom, double top, double z) =>
             face(color, new(left, bottom, z), new(left, top, z), new(right, top, z), new(right, bottom, z));
     }

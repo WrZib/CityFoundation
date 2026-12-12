@@ -14,6 +14,7 @@ public static class IncidentService
     public const int BreakdownRadius = 2;
     public const int BreakdownSlowdown = 3;
 
+    // Проверяет параметры и маршрут, а затем добавляет торнадо в симуляцию.
     public static Tornado StartTornado(World world, IReadOnlyList<RoadCell> route, int diameter, double speedKmH)
     {
         if (route.Count is < 2 or > MaxRoutePoints || route.Any(cell => !Inside(world, cell)) ||
@@ -31,6 +32,7 @@ public static class IncidentService
         return tornado;
     }
 
+    // Кладёт посаженное дерево на соседнюю дорогу, сохраняет его исходное место и закрывает проезд.
     public static FallenTree FallTree(World world, Guid treeId, RoadCell? destination = null)
     {
         var tree = world.PlacedTrees.Find(item => item.Id == treeId)
@@ -50,6 +52,7 @@ public static class IncidentService
         return incident;
     }
 
+    // Останавливает машину, сохраняет поломку и помечает текущую поездку как заблокированную до ремонта.
     public static VehicleBreakdown BreakVehicle(World world, Guid vehicleId)
     {
         var state = world.City.Incidents;
@@ -69,6 +72,7 @@ public static class IncidentService
         return incident;
     }
 
+    // Проверяет свободную клетку и создаёт свалку с заданной зоной влияния.
     public static DumpSite PlaceDump(World world, RoadCell cell, int radius)
     {
         if (radius is < 1 or > MaxDumpRadius)
@@ -88,6 +92,7 @@ public static class IncidentService
         return incident;
     }
 
+    // Завершает выбранный инцидент и снимает его активные ограничения.
     public static bool Resolve(World world, Guid id)
     {
         var state = world.City.Incidents;
@@ -106,6 +111,7 @@ public static class IncidentService
         return true;
     }
 
+    // Возвращает дерево на исходную клетку и открывает дорогу после успешного размещения.
     public static PlacedTree RestoreFallenTree(World world, Guid id)
     {
         var incident = world.City.Incidents.FallenTrees.Find(item => item.Id == id)
@@ -124,16 +130,19 @@ public static class IncidentService
         return tree;
     }
 
+    // Убирает запись о завале и снова разрешает проезд через клетку.
     private static void ReopenRoad(World world, FallenTree incident)
     {
         world.City.Incidents.FallenTrees.Remove(incident);
         world.RoadNetwork.SetVehicleClosure(incident.Road, false);
     }
 
+    // Проверяет, что строительная клетка находится внутри карты.
     internal static bool Inside(World world, RoadCell cell) =>
         cell.X >= 0 && cell.Y >= 0 && cell.X < world.TotalCellWidth / ConstructionGrid.CellSize &&
         cell.Y < world.TotalCellHeight / ConstructionGrid.CellSize;
 
+    // Записывает событие инцидента в журнал с текущим игровым временем.
     internal static void Log(World world, string message)
     {
         world.City.Log(world.Clock.Now, message);

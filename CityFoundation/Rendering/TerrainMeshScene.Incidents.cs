@@ -22,6 +22,7 @@ public sealed partial class TerrainMeshScene
     private readonly List<(Guid Id, Rect3D Bounds)> fallenTreeBounds = new();
     private readonly List<(TornadoTree Tree, Rect3D Bounds)> tornadoTreeBounds = new();
 
+    // Обновляет слой голой земли, когда меняются следы, дороги или видимая часть карты.
     private void RefreshIncidentGround()
     {
         var cells = world.City.Incidents.BareGround;
@@ -56,12 +57,15 @@ public sealed partial class TerrainMeshScene
         }
         incidentGround.Content = ground.Finish(true);
 
+        // Помещает точку следа чуть выше рельефа, чтобы покрытие было видно.
         Point3D PointAt(double x, double y) => new(x, SurfaceHeight(x, y) + .037, y);
     }
 
+    // Проверяет, закрывает ли природный объект указанную клетку.
     private static bool CoveredBy(IEnumerable<NatureObject> objects, RoadCell cell) =>
         objects.Any(item => cell.X >= item.X && cell.Y >= item.Y && cell.X < item.X + item.Width && cell.Y < item.Y + item.Height);
 
+    // Собирает ствол и крону для одной модели дерева заданного типа.
     private static Model3DGroup MakeTree(double radius, double height, Color foliage, int sides)
     {
         var mesh = new MeshPrimitives();
@@ -71,6 +75,7 @@ public sealed partial class TerrainMeshScene
         return mesh.Finish();
     }
 
+    // Возвращает готовую модель по типу дерева, а при неизвестном типе берёт ель.
     private static Model3DGroup TreeModel(TreeModelType? type) => TreeModels.Value[(int)(type switch
     {
         TreeModelType.Deciduous => TreeModelType.Deciduous,
@@ -78,6 +83,7 @@ public sealed partial class TerrainMeshScene
         _ => TreeModelType.Spruce
     })];
 
+    // Ставит модель в заданную точку и при необходимости поворачивает её для падения.
     private static Model3DGroup PlaceTree(Model3DGroup mesh, Point3D root, Vector3D? fallDirection = null)
     {
         var transform = Matrix3D.Identity;
@@ -90,6 +96,7 @@ public sealed partial class TerrainMeshScene
         return tree;
     }
 
+    // Рисует деревья, перекрывшие дорогу, и сохраняет их границы для выбора мышью.
     private void AddFallenTrees(Model3DGroup group)
     {
         fallenTreeBounds.Clear();
@@ -106,6 +113,7 @@ public sealed partial class TerrainMeshScene
         }
     }
 
+    // Создаёт лежащую версию сгенерированного дерева с исходной формой и цветом.
     private Model3DGroup LayGeneratedTree(double x, double z, double variant, int fall)
     {
         var mesh = new MeshPrimitives();
@@ -117,6 +125,7 @@ public sealed partial class TerrainMeshScene
         return LayTree(mesh.Finish(), x, z, new(Math.Cos(angle), 0, Math.Sin(angle)));
     }
 
+    // Укладывает дерево вдоль земли и приподнимает его на высоту кроны над рельефом.
     private Model3DGroup LayTree(Model3DGroup mesh, double x, double z, Vector3D direction)
     {
         double baseHeight = Math.Max(SurfaceHeight(x, z), SurfaceHeight(x + direction.X * .5, z + direction.Z * .5));
@@ -124,6 +133,7 @@ public sealed partial class TerrainMeshScene
         return PlaceTree(mesh, new(x, baseHeight + crownRadius + .004, z), direction);
     }
 
+    // Выбирает ближайшее видимое дерево на дороге по лучу из точки щелчка.
     internal Guid? PickFallenTree(Point screen)
     {
         if (fallenTreeBounds.Count == 0) return null;
@@ -142,6 +152,7 @@ public sealed partial class TerrainMeshScene
         return result;
     }
 
+    // Выбирает по щелчку ближайшее поваленное торнадо дерево, которое не скрыто зданием.
     internal TornadoTree? PickTornadoTree(Point screen)
     {
         if (tornadoTreeBounds.Count == 0) return null;
@@ -160,6 +171,7 @@ public sealed partial class TerrainMeshScene
         return result;
     }
 
+    // Проверяет, что след не скрыт дорогой, велодорожкой или водоёмом.
     internal bool IsVisibleTornadoGround(RoadCell cell) =>
         !world.RoadNetwork.Roads.ContainsKey(cell) && !CoveredBy(world.BicyclePaths, cell) && !CoveredBy(world.Ponds, cell);
 }

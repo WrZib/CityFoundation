@@ -28,6 +28,7 @@ public partial class IncidentWindow : Window
     private Scenario? scenario;
     private bool updatingVehicleChoices;
 
+    // Открывает панель инцидентов и запускает обновление списка, пока окно открыто.
     internal IncidentWindow(Window owner, MainViewModel city, WorldMapRenderer renderer)
     {
         InitializeComponent();
@@ -50,6 +51,7 @@ public partial class IncidentWindow : Window
         };
     }
 
+    // Переключает раздел, показывает его настройки и сбрасывает предыдущий инструмент карты.
     internal void LocateScenario(Scenario? value)
     {
         renderer.ClearIncidentTool();
@@ -88,6 +90,7 @@ public partial class IncidentWindow : Window
         Refresh();
     }
 
+    // Включает кисть для маршрута торнадо и разрешает запуск после выбора нескольких клеток.
     private void DrawRoute_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready() || !TryRead(Diameter, "Диаметр", 1, IncidentService.MaxDiameter, out int diameter)) return;
@@ -102,6 +105,7 @@ public partial class IncidentWindow : Window
         });
     }
 
+    // Проверяет диаметр и скорость, затем запускает торнадо по нарисованному маршруту.
     private void Start_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready() || !TryRead(Diameter, "Диаметр", 1, IncidentService.MaxDiameter, out int diameter) ||
@@ -112,6 +116,7 @@ public partial class IncidentWindow : Window
         StartButton.IsEnabled = false;
     }
 
+    // Включает выбор на карте для текущего сценария: дерева, машины или клетки под свалку.
     private void SelectTarget_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready()) return;
@@ -135,6 +140,7 @@ public partial class IncidentWindow : Window
         }
     }
 
+    // Проверяет соседние дороги и даёт выбрать, какую из них должно перекрыть дерево.
     private void SelectTree(Guid id)
     {
         if (!Ready()) return;
@@ -155,6 +161,7 @@ public partial class IncidentWindow : Window
         }
     }
 
+    // Создаёт поломку для машины, выбранной в списке.
     private void BreakSelected_Click(object sender, RoutedEventArgs e)
     {
         if (VehicleChoice.SelectedItem is VehicleChoiceRow { IsBroken: false } vehicle)
@@ -162,6 +169,7 @@ public partial class IncidentWindow : Window
         else Feedback.Text = "Выберите машину в списке или на карте.";
     }
 
+    // Переводит камеру к выбранной машине и обновляет доступные кнопки.
     private void VehicleChoice_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (updatingVehicleChoices || scenario != Scenario.Breakdown) return;
@@ -170,6 +178,7 @@ public partial class IncidentWindow : Window
         renderer.SelectIncidentVehicle(selected?.Id, FollowVehicle.IsChecked == true);
     }
 
+    // Включает или выключает слежение камеры за выбранной машиной.
     private void FollowVehicle_Changed(object sender, RoutedEventArgs e)
     {
         if (scenario != Scenario.Breakdown) return;
@@ -178,6 +187,7 @@ public partial class IncidentWindow : Window
         else renderer.StopIncidentVehicleFollow();
     }
 
+    // Разрешает слежение при выбранной машине и отключает повторную поломку.
     private void UpdateVehicleButtons(VehicleChoiceRow? selected)
     {
         FollowVehicle.IsEnabled = selected != null;
@@ -185,6 +195,7 @@ public partial class IncidentWindow : Window
         if (selected == null) FollowVehicle.IsChecked = false;
     }
 
+    // По Escape отменяет текущий выбор на карте и оставляет пользователя в том же разделе.
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape || VehicleChoice.IsDropDownOpen) return;
@@ -192,6 +203,7 @@ public partial class IncidentWindow : Window
         e.Handled = true;
     }
 
+    // Выполняет действие с картой и показывает результат или причину ошибки в окне.
     private bool Apply(Func<Guid> action, string feedback)
     {
         if (!Ready()) return false;
@@ -208,6 +220,7 @@ public partial class IncidentWindow : Window
         catch (InvalidOperationException ex) { Feedback.Text = ex.Message; return false; }
     }
 
+    // Устраняет выбранный активный инцидент и обновляет карту и список.
     private void Resolve_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready() || ActiveList.SelectedItem is not IncidentRow row) return;
@@ -217,6 +230,7 @@ public partial class IncidentWindow : Window
         Refresh();
     }
 
+    // Запускает общее восстановление после торнадо и сообщает, были ли изменения.
     private void RestoreTornadoAftermath_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready()) return;
@@ -229,6 +243,7 @@ public partial class IncidentWindow : Window
         Refresh();
     }
 
+    // Возвращает дерево с дороги на исходное место и обновляет карту после открытия проезда.
     private void RestoreTree_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready() || ActiveList.SelectedItem is not IncidentRow { CanRestoreTree: true } row) return;
@@ -243,6 +258,7 @@ public partial class IncidentWindow : Window
         catch (InvalidOperationException ex) { Feedback.Text = $"Дерево нельзя вернуть. {ex.Message}"; }
     }
 
+    // Находит положение выбранного инцидента и переводит к нему камеру.
     private void Focus_Click(object sender, RoutedEventArgs e)
     {
         if (!Ready() || ActiveList.SelectedItem is not IncidentRow row) return;
@@ -255,6 +271,7 @@ public partial class IncidentWindow : Window
         if (position is { } target) renderer.FocusPosition(target);
     }
 
+    // Открывает подробности выбранного на карте инцидента и переключается в раздел торнадо при необходимости.
     internal void SelectIncident(Guid id)
     {
         if (scenario != Scenario.Tornado && world.City.Incidents.Tornadoes.Exists(tornado => tornado.Id == id))
@@ -262,6 +279,7 @@ public partial class IncidentWindow : Window
         Refresh(id);
     }
 
+    // Обновляет список, сведения об инцидентах и список машин по текущему состоянию города.
     private void Refresh(Guid? selectId = null)
     {
         if (!city.IsReady || !ReferenceEquals(city.World, world)) return;
@@ -338,11 +356,14 @@ public partial class IncidentWindow : Window
         EmptyMessage.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // Переводит позицию объекта в координаты клетки для карточки.
     private static string PositionCell(MapPosition position) =>
         $"{Math.Floor(position.X):0}, {Math.Floor(position.Y):0}";
 
+    // Показывает время начала инцидента в игровом календаре, если оно записано.
     private static string IncidentTime(DateTime? time) => time?.ToString("dd.MM.yyyy HH:mm") ?? "Не указано";
 
+    // Подбирает понятное имя машины для списка и подписи на карте.
     private string VehicleLabel(Vehicle vehicle)
     {
         var owner = world.City.Residents.Find(person => person.Id == vehicle.OwnerResidentId);
@@ -352,6 +373,7 @@ public partial class IncidentWindow : Window
         return vehicle.Kind == VehicleKind.Ambulance ? "Скорая помощь" : "Машина без владельца";
     }
 
+    // Показывает описание выбранной записи и включает подходящие для неё действия.
     private void ActiveList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var row = ActiveList.SelectedItem as IncidentRow;
@@ -361,6 +383,7 @@ public partial class IncidentWindow : Window
         Details.Text = row?.Details ?? "";
     }
 
+    // Проверяет, что окно относится к текущему загруженному городу.
     private bool Ready()
     {
         if (city.IsReady && ReferenceEquals(city.World, world)) return true;
@@ -368,6 +391,7 @@ public partial class IncidentWindow : Window
         return false;
     }
 
+    // Проверяет целое число в поле и подсказывает пользователю допустимый диапазон.
     private bool TryRead(TextBox input, string name, int min, int max, out int value)
     {
         if (int.TryParse(input.Text, out value) && value >= min && value <= max) return true;

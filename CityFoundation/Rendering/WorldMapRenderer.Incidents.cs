@@ -33,12 +33,14 @@ public partial class WorldMapRenderer
     internal event Action<TornadoTree>? TornadoTreeSelected;
     internal event Action<RoadCell>? TornadoGroundSelected;
 
+    // Обновляет подписи машин, доступных для выбора в режиме поломок.
     internal void SetIncidentVehicleLabels(IReadOnlyDictionary<Guid, string> labels)
     {
         vehicleLabels = labels;
         RefreshIncidentVisuals();
     }
 
+    // Переводит камеру к выбранной машине и при запросе включает слежение за ней.
     internal void SelectIncidentVehicle(Guid? id, bool follow)
     {
         selectedIncidentVehicle = id;
@@ -49,12 +51,14 @@ public partial class WorldMapRenderer
         else RefreshIncidentVisuals();
     }
 
+    // Отключает слежение камеры за машиной.
     internal void StopIncidentVehicleFollow()
     {
         followedIncidentVehicle = null;
         lastVehicleView = null;
     }
 
+    // Сбрасывает выбор машины, подписи и слежение при выходе из режима поломок.
     internal void ClearIncidentVehicleSelection()
     {
         StopIncidentVehicleFollow();
@@ -62,9 +66,11 @@ public partial class WorldMapRenderer
         SetIncidentVehicleLabels(new Dictionary<Guid, string>());
     }
 
+    // Ищет в текущем городе машину, за которой следит камера.
     private Vehicle? FollowedIncidentVehicle() => followedIncidentVehicle is { } id
         ? currentWorld?.City.Vehicles.Find(vehicle => vehicle.Id == id) : null;
 
+    // Обновляет положение камеры, когда машина или параметры обзора изменились.
     private void RefreshVehicleFollow()
     {
         if (FollowedIncidentVehicle() is not { } vehicle) return;
@@ -74,6 +80,7 @@ public partial class WorldMapRenderer
         FocusPosition(vehicle.Position, view.Item2);
     }
 
+    // Добавляет поверх карты отдельный слой для значков и подсказок инцидентов.
     private void AddIncidentOverlay()
     {
         incidentOverlay = new IncidentOverlay(this) { IsHitTestVisible = false };
@@ -83,6 +90,7 @@ public partial class WorldMapRenderer
         viewport.Children.Add(incidentOverlay);
     }
 
+    // Включает инструмент рисования маршрута торнадо с заданным диаметром.
     public void SetIncidentBrush(int diameter, Action<IReadOnlyList<RoadCell>> onDrawn)
     {
         ClearPaintBrush();
@@ -91,6 +99,7 @@ public partial class WorldMapRenderer
         Mouse.OverrideCursor = Cursors.Cross;
     }
 
+    // Включает выбор клетки и передаёт её вызывающему инструменту, например при установке свалки.
     public void SetIncidentCellPicker(int radius, Action<RoadCell> onPicked, IReadOnlyList<RoadCell>? candidates = null)
     {
         ClearPaintBrush();
@@ -105,6 +114,7 @@ public partial class WorldMapRenderer
         RefreshIncidentVisuals();
     }
 
+    // Включает выбор посаженного дерева рядом с дорогой, которую можно перекрыть.
     public void SetIncidentTreePicker(Action<Guid> onPicked)
     {
         ClearPaintBrush();
@@ -121,6 +131,7 @@ public partial class WorldMapRenderer
         RefreshIncidentVisuals();
     }
 
+    // Включает выбор машины по её модели или подписи и учитывает припаркованные машины.
     public void SetIncidentVehiclePicker(Action<Guid> onPicked)
     {
         ClearPaintBrush();
@@ -142,6 +153,7 @@ public partial class WorldMapRenderer
         RefreshIncidentVisuals();
     }
 
+    // Отменяет инструмент, убирает его подсказки и освобождает захваченную мышь.
     public void ClearIncidentTool()
     {
         bool active = incidentPicker != null || incidentBrush != null || incidentRoute.Count != 0;
@@ -157,6 +169,7 @@ public partial class WorldMapRenderer
         RefreshIncidentVisuals();
     }
 
+    // Обрабатывает нажатие мыши для текущего инструмента и начинает мазок кисти при необходимости.
     private bool BeginIncidentInput(Point screen)
     {
         if (incidentPicker != null)
@@ -176,6 +189,7 @@ public partial class WorldMapRenderer
         return true;
     }
 
+    // Добавляет в маршрут новую клетку при движении кисти без повторения предыдущей точки.
     private void ExtendIncidentStroke(Point screen)
     {
         if (incidentRoute.Count >= IncidentService.MaxRoutePoints || PickConstructionCell(screen) is not { } cell ||
@@ -184,6 +198,7 @@ public partial class WorldMapRenderer
         RefreshIncidentVisuals();
     }
 
+    // Завершает мазок и передаёт готовый маршрут в окно торнадо.
     private void EndIncidentStroke()
     {
         if (!incidentStroke) return;
@@ -191,6 +206,7 @@ public partial class WorldMapRenderer
         incidentBrush?.Invoke(incidentRoute.ToArray());
     }
 
+    // Обновляет подсветку и предпросмотр при переходе указателя в другую клетку.
     private void UpdateIncidentHover(Point screen)
     {
         var cell = PickConstructionCell(screen);
@@ -199,12 +215,15 @@ public partial class WorldMapRenderer
         RefreshIncidentVisuals();
     }
 
+    // Переводит координаты карты в координаты экрана для значков и областей выбора.
     private Point ProjectIncident(MapPosition position) =>
         GroundToView(new(position.X * ConstructionGrid.CellSize * CellPixelSize, position.Y * ConstructionGrid.CellSize * CellPixelSize));
 
+    // Возвращает готовый рисунок дерева нужного типа для завала на дороге.
     private static Drawing FallenTreeSprite(FallenTree tree) =>
         FallenTreeSprites.Value[(int)(tree.Type ?? TreeModelType.Spruce)];
 
+    // Располагает и поворачивает рисунок дерева в сторону перекрытой дороги.
     private Matrix FallenTreeTransform(FallenTree tree)
     {
         var source = MapPosition.Center(tree.Source);
@@ -216,9 +235,11 @@ public partial class WorldMapRenderer
         return new(across.X, across.Y, -along.X, -along.Y, projectedRoot.X, projectedRoot.Y);
     }
 
+    // Выбирает модель машины под указателем в текущем режиме карты.
     private Guid? PickVehicle(Point screen) =>
         meshScene != null ? meshScene.PickVehicle(screen) : cityLayer?.PickVehicle(ViewToGround(screen));
 
+    // Находит по щелчку инцидент, поваленное дерево или след и передаёт выбор в окно.
     internal bool TrySelectIncident(Point screen)
     {
         if (IncidentSelected == null || currentWorld is not { } world) return false;
@@ -262,6 +283,7 @@ public partial class WorldMapRenderer
         return false;
     }
 
+    // Ищет ближайший значок свалки или поломки, в который попал щелчок.
     private Guid? PickIncidentMarker(World world, Point screen)
     {
         Guid? id = null;
@@ -273,6 +295,7 @@ public partial class WorldMapRenderer
                 Consider(breakdown.Id, vehicle.Position, 9, 9);
         return id;
 
+        // Проверяет попадание в область значка и запоминает его, если он ближе остальных.
         void Consider(Guid incidentId, MapPosition position, double radiusX, double radiusY)
         {
             var offset = screen - ProjectIncident(position);
@@ -283,8 +306,10 @@ public partial class WorldMapRenderer
         }
     }
 
+    // Масштабирует значок торнадо и ограничивает его размер для удобства выбора.
     private double TornadoSize(Tornado tornado) => Math.Clamp(tornado.Diameter * scale.ScaleX * .9, 10, 65);
 
+    // Ищет завал на дороге по модели, спрайту или перекрытой клетке.
     private Guid? PickFallenTree(World world, Point screen)
     {
         if (world.City.Incidents.FallenTrees.Count == 0) return null;
@@ -307,6 +332,7 @@ public partial class WorldMapRenderer
             : null;
     }
 
+    // Возвращает стоящие посаженные деревья рядом с дорогой, которую можно перекрыть.
     private IEnumerable<PlacedTree> AdjacentTrees()
     {
         if (currentWorld is not { } world) return Array.Empty<PlacedTree>();
@@ -314,6 +340,7 @@ public partial class WorldMapRenderer
             .Any(cell => world.RoadNetwork.Roads.ContainsKey(cell) && !world.RoadNetwork.IsClosedToVehicles(cell)));
     }
 
+    // Перерисовывает следы, значки и подсказки инцидентов при изменении карты или инструмента.
     private void RefreshIncidentVisuals(bool force = true)
     {
         if (currentWorld is not { } world) return;
@@ -342,6 +369,7 @@ public partial class WorldMapRenderer
     {
         private int count = -1;
         private long revision = -1;
+        // Запрашивает перерисовку слоя следов, когда изменились их количество или состояние.
         internal bool Refresh()
         {
             int current = world.City.Incidents.BareGround.Count;
@@ -352,6 +380,7 @@ public partial class WorldMapRenderer
             return true;
         }
 
+        // Рисует голую землю в каждой отмеченной клетке плоской карты.
         protected override void OnRender(DrawingContext dc)
         {
             const double pixels = ConstructionGrid.CellSize * CellPixelSize;
@@ -380,8 +409,10 @@ public partial class WorldMapRenderer
         private static readonly Brush TagText = ColorBrush("#F3F7FF");
         private static readonly Typeface TagTypeface = new("Segoe UI");
         internal bool HasDrawing { get; private set; }
+        // Очищает подписи и временные данные слоя при смене карты.
         internal void Reset() { HasDrawing = false; vehicleTags.Clear(); vehicleText.Clear(); InvalidateVisual(); }
 
+        // Узнаёт по координатам щелчка, на какую подпись машины нажали.
         internal Guid? PickVehicleLabel(Point screen)
         {
             if (view.vehicleLabels.Count == 0) return null;
@@ -391,6 +422,7 @@ public partial class WorldMapRenderer
             return null;
         }
 
+        // Рисует активные инциденты и подсказки выбранного инструмента поверх карты.
         protected override void OnRender(DrawingContext dc)
         {
             if (view.currentWorld is not { } world) return;
@@ -454,6 +486,7 @@ public partial class WorldMapRenderer
                 view.pickIncidentTree || view.pickIncidentVehicle || vehicleTags.Count != 0;
         }
 
+        // Располагает подписи над машинами и запоминает области, по которым можно нажать.
         private void DrawVehicleLabels(DrawingContext dc, World world)
         {
             vehicleTags.Clear();
@@ -489,6 +522,7 @@ public partial class WorldMapRenderer
             }
         }
 
+        // Рисует границу зоны по окружности в координатах карты.
         private void Circle(DrawingContext dc, MapPosition center, double radius, Brush? fill, Pen line) =>
             DrawShape(dc, Enumerable.Range(0, 48).Select(i =>
             {
@@ -496,6 +530,7 @@ public partial class WorldMapRenderer
                 return view.ProjectIncident(new(center.X + radius * Math.Cos(angle), center.Y + radius * Math.Sin(angle)));
             }), true, fill, line);
 
+        // Соединяет экранные точки в фигуру для маршрута, контура или значка.
         private static void DrawShape(DrawingContext dc, IEnumerable<Point> points, bool closed, Brush? fill, Pen pen)
         {
             using var enumerator = points.GetEnumerator();
@@ -509,6 +544,7 @@ public partial class WorldMapRenderer
             dc.DrawGeometry(fill, pen, shape);
         }
 
+        // Создаёт кисть из указанного цвета и закрепляет её для повторного использования.
         private static Brush ColorBrush(string color)
         {
             var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
@@ -516,6 +552,7 @@ public partial class WorldMapRenderer
             return brush;
         }
 
+        // Создаёт готовое перо заданной толщины для повторной отрисовки контуров.
         private static Pen Stroke(Brush brush, double width)
         {
             var pen = new Pen(brush, width);

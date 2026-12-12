@@ -11,6 +11,7 @@ namespace Library.Tests;
 
 public sealed class IncidentTests
 {
+    // Проверяет проход торнадо, однократный урон зданию и сохранение последствий после остановки.
     [Fact]
     public void TornadoMovesAlongRouteDamagesEachHomeOnceAndLeavesGroundAfterStopping()
     {
@@ -47,6 +48,7 @@ public sealed class IncidentTests
         Assert.Empty(world.City.Incidents.Tornadoes);
     }
 
+    // Проверяет, как диаметр и скорость влияют на урон домам разных типов.
     [Theory]
     [InlineData(4, 45, 12)]
     [InlineData(4, 90, 24)]
@@ -67,6 +69,7 @@ public sealed class IncidentTests
         Assert.InRange(tower.Housing!.Wear, expectedDamage, expectedDamage + .01);
     }
 
+    // Проверяет, что завал закрывает дорогу для машин и пропускает пешеходов, а уборка возвращает проезд.
     [Fact]
     public void FallenTreeStopsCarRoutesWhilePedestriansPassAndCleanupReopensRoad()
     {
@@ -92,6 +95,7 @@ public sealed class IncidentTests
         Assert.True(city.Car.Position.X > 25.5);
     }
 
+    // Проверяет, что дерево можно вернуть после освобождения его исходной клетки с сохранением типа и имени.
     [Fact]
     public void FallenTreeReturnsToItsOriginalCellAndReopensTheRoad()
     {
@@ -115,6 +119,7 @@ public sealed class IncidentTests
         Assert.False(world.RoadNetwork.IsClosedToVehicles(incident.Road));
     }
 
+    // Проверяет остановку машины при поломке и продолжение её поездки после ремонта.
     [Fact]
     public void BreakdownFreezesMovingCarAndRepairResumesTheSameJourney()
     {
@@ -136,6 +141,7 @@ public sealed class IncidentTests
         Assert.NotEqual(position, vehicle.Position);
     }
 
+    // Проверяет замедление проезжающих машин возле поломки и возврат скорости за пределами зоны.
     [Fact]
     public void CarsPassBreakdownsAtOneThirdSpeedAndRecoverNormalSpeedOutsideTheRadius()
     {
@@ -175,6 +181,7 @@ public sealed class IncidentTests
         }
     }
 
+    // Проверяет, что дом нельзя заселить, пока он остаётся в зоне хотя бы одной свалки.
     [Fact]
     public void DumpBlocksNewFamiliesOnlyWhileAnyDumpStillCoversTheHome()
     {
@@ -195,6 +202,7 @@ public sealed class IncidentTests
         Assert.Equal(8, HousingService.Residents(world, home.Id));
     }
 
+    // Проверяет отдельные действия для каждого дерева, одной клетки следа и всех следов на карте.
     [Fact]
     public void TornadoCleanupActsOnIndividualTreesAndOnlyTheSelectedGroundCell()
     {
@@ -230,6 +238,7 @@ public sealed class IncidentTests
         Assert.Contains(second.Position, state.RemovedGeneratedTrees);
     }
 
+    // Проверяет общее восстановление без сброса обычного износа или повторного учёта ручного ремонта.
     [Fact]
     public void FullTornadoCleanupRestoresTreesAndGroundAndSubtractsOnlyUnrepairedDamage()
     {
@@ -267,6 +276,7 @@ public sealed class IncidentTests
         Assert.False(TornadoAftermath.RestoreAll(world));
     }
 
+    // Проверяет, что загрузка возвращает инциденты, перекрытие дороги и сохранённые последствия торнадо.
     [Fact]
     public void SaveRestoresAllActiveIncidentsAndRoadClosure()
     {

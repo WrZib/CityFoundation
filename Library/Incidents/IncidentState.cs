@@ -17,12 +17,14 @@ public sealed class IncidentState
     [System.Text.Json.Serialization.JsonIgnore] public long TreeFallRevision { get; internal set; }
     [System.Text.Json.Serialization.JsonIgnore] public long GroundRevision { get; internal set; }
 
+    // Определяет направление сгенерированного дерева по координатам и зерну карты, чтобы оно сохранялось при загрузке.
     public int? GeneratedTreeFallDirection(int x, int y, int seed) =>
         GeneratedTreeFallCells.Contains(new(x / ConstructionGrid.CellSize, y / ConstructionGrid.CellSize)) &&
             !RestoredGeneratedTrees.Contains(new(x, y)) && !RemovedGeneratedTrees.Contains(new(x, y))
             ? unchecked((int)((uint)(x * 374761393 ^ y * 668265263 ^ seed) >> 17) & 7)
             : null;
 
+    // Проверяет, есть ли у машины действующая поломка.
     public bool IsBroken(Guid vehicleId)
     {
         foreach (var item in Breakdowns)
@@ -30,6 +32,7 @@ public sealed class IncidentState
         return false;
     }
 
+    // Проверяет, попадает ли клетка в зону влияния хотя бы одной свалки.
     public bool HasOdor(RoadCell cell)
     {
         foreach (var dump in Dumps)
@@ -37,6 +40,7 @@ public sealed class IncidentState
         return false;
     }
 
+    // Проверяет состояние инцидентов при загрузке, чтобы ссылки, координаты и параметры оставались согласованными.
     internal static void Validate(World world)
     {
         var state = world.City.Incidents;
@@ -67,10 +71,15 @@ public sealed class IncidentState
                 !Inside(item.Cell) || item.Radius is < 1 or > IncidentService.MaxDumpRadius || !ValidDate(item.StartedAt)))
             throw new InvalidDataException("Сохранение содержит некорректные данные инцидентов.");
 
+        // Отсеивает пустые и повторяющиеся идентификаторы инцидентов.
         bool AddId(Guid id) => id != Guid.Empty && ids.Add(id);
+        // Проверяет координаты клетки в строительной сетке.
         bool Inside(RoadCell cell) => IncidentService.Inside(world, cell);
+        // Проверяет координаты отдельного дерева в более мелкой сетке рельефа.
         bool InsideTerrain(RoadCell point) => (uint)point.X < world.TotalCellWidth && (uint)point.Y < world.TotalCellHeight;
+        // Проверяет, что сохранённое время события укладывается в игровой календарь.
         bool ValidDate(DateTime? date) => date is null || date >= Simulation.GameClock.Epoch && date <= world.Clock.Now;
+        // Проверяет маршрут, текущее положение и параметры сохранённого торнадо.
         bool ValidTornado(Tornado item) =>
             item.Route != null && item.Route.Count is >= 2 and <= IncidentService.MaxRoutePoints && item.Route.All(Inside) &&
             item.NextPoint >= 1 && item.NextPoint < item.Route.Count && item.DamagedBuildings != null && ValidDate(item.StartedAt) &&
@@ -101,6 +110,7 @@ public sealed record FallenTree(Guid Id, RoadCell Source, RoadCell Road, TreeMod
 public sealed record VehicleBreakdown(Guid Id, Guid VehicleId, DateTime? StartedAt = null);
 public sealed record DumpSite(Guid Id, RoadCell Cell, int Radius, DateTime? StartedAt = null)
 {
+    // Определяет, находится ли клетка в пределах радиуса этой свалки.
     public bool Affects(RoadCell cell)
     {
         long dx = (long)cell.X - Cell.X, dy = (long)cell.Y - Cell.Y;

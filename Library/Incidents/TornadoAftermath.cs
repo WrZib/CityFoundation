@@ -9,6 +9,7 @@ public readonly record struct TornadoTree(RoadCell Position, TreeModelType Type,
 
 public static class TornadoAftermath
 {
+    // Отдельно записывает прирост износа от торнадо с учётом уже накопленного износа и предела в 100 процентов.
     internal static void ApplyBuildingDamage(World world, CityBuilding building, WoodworkingComplex? complex, double damage)
     {
         double before, after;
@@ -33,6 +34,7 @@ public static class TornadoAftermath
             wear[building.Id] = Math.Min(100, wear.GetValueOrDefault(building.Id) + after - before);
     }
 
+    // Уменьшает остаток урона от торнадо после ручного ремонта здания.
     internal static void RecordRepair(World world, Guid buildingId, double repaired)
     {
         var wear = world.City.Incidents.TornadoWear;
@@ -41,6 +43,7 @@ public static class TornadoAftermath
         else wear[buildingId] = remaining - repaired;
     }
 
+    // После завершения торнадо восстанавливает покров, поднимает оставшиеся деревья и снимает учтённый урон зданий.
     public static bool RestoreAll(World world)
     {
         var state = world.City.Incidents;
@@ -73,6 +76,7 @@ public static class TornadoAftermath
         return restored || treesRestored;
     }
 
+    // Поднимает или удаляет одно выбранное дерево, сохраняя состояние соседних деревьев.
     public static bool ResolveTree(World world, TornadoTree tree, bool restore)
     {
         var state = world.City.Incidents;
@@ -92,6 +96,7 @@ public static class TornadoAftermath
         return true;
     }
 
+    // Убирает след торнадо с одной клетки и сообщает рендеру об изменении.
     public static bool RestoreGround(World world, RoadCell cell)
     {
         var state = world.City.Incidents;
@@ -100,6 +105,7 @@ public static class TornadoAftermath
         return true;
     }
 
+    // Убирает следы торнадо со всей карты одним обновлением слоя земли.
     public static bool RestoreAllGround(World world)
     {
         var state = world.City.Incidents;

@@ -8,6 +8,7 @@ namespace Library.Incidents;
 
 public sealed class IncidentSystem : ISimulationSystem
 {
+    // Двигает активные торнадо по маршрутам и завершает те, которые дошли до конца.
     public void Update(World world, TimeSpan gameTimeStep)
     {
         var state = world.City.Incidents;
@@ -43,6 +44,7 @@ public sealed class IncidentSystem : ISimulationSystem
         }
     }
 
+    // Наносит урон зданиям, валит деревья и оставляет более узкий след голой земли вдоль пройденного участка.
     private static void ApplyEffects(World world, ConstructionGrid grid, Dictionary<RoadCell, CityBuilding> buildings,
         Dictionary<Guid, WoodworkingComplex> complexes,
         ILookup<RoadCell, PlacedTree> trees, Tornado tornado, MapPosition start, MapPosition end)

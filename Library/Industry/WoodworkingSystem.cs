@@ -29,11 +29,14 @@ public sealed class WoodworkingSystem : ISimulationSystem
     private static readonly (string Name, int Cost)[] Recipes =
         [("Забор", 8), ("Лавочка", 12), ("Диван", 20)];
 
+    // Возвращает название следующего изделия и количество досок для его выпуска.
     public static (string Name, int Cost) NextRecipe(WoodworkingComplex complex) => Recipes[complex.NextProduct];
 
+    // Находит данные производства по идентификатору здания комплекса.
     public static WoodworkingComplex? Find(World world, Guid id) =>
         world.City.Woodworking.Find(complex => complex.BuildingId == id);
 
+    // Строит рабочее здание и регистрирует его как деревообрабатывающий комплекс с собственным запасом.
     public static CityBuilding Place(World world, RoadCell cell)
     {
         var building = new CityBuildingService().Place(world, cell, BuildingKind.Workplace);
@@ -47,6 +50,7 @@ public sealed class WoodworkingSystem : ISimulationSystem
         return building;
     }
 
+    // Снижает износ комплекса и учитывает, какая часть урона от торнадо уже устранена этим ремонтом.
     public static void Repair(World world, Guid buildingId)
     {
         var complex = Find(world, buildingId) ?? throw new InvalidOperationException("Комплекс снесён.");
@@ -57,6 +61,7 @@ public sealed class WoodworkingSystem : ISimulationSystem
         world.City.Log(world.Clock.Now, $"Деревообрабатывающий комплекс отремонтирован. Износ {complex.Wear:F1}%.");
     }
 
+    // Начисляет износ за прошедшее время и при необходимости применяет повреждение или ремонт.
     internal static void ApplyWear(World world, WoodworkingComplex complex, double change = 0)
     {
         var now = world.Clock.Now;
@@ -65,6 +70,7 @@ public sealed class WoodworkingSystem : ISimulationSystem
         complex.LastWearUpdate = now;
     }
 
+    // Раз в игровую минуту берёт сырьё с общего склада, пополняет запас досок и выпускает изделия по очереди.
     public void Update(World world, TimeSpan gameTimeStep)
     {
         long minute = world.Clock.ElapsedTicks / TimeSpan.TicksPerMinute;
@@ -118,6 +124,7 @@ public sealed class WoodworkingSystem : ISimulationSystem
         }
     }
 
+    // Проверяет при загрузке, что у комплекса есть здание, а запасы, износ и этап производства допустимы.
     internal static void Validate(World world, IReadOnlyDictionary<Guid, CityBuilding> buildings)
     {
         long minute = world.Clock.ElapsedTicks / TimeSpan.TicksPerMinute;

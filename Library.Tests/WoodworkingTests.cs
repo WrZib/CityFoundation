@@ -9,6 +9,7 @@ namespace Library.Tests;
 
 public sealed class WoodworkingTests
 {
+    // Проверяет производство из общего запаса, остановку при износе и продолжение цикла после загрузки и ремонта.
     [Fact]
     public void ComplexUsesSharedWoodAndResumesItsSavedCycleAfterRepair()
     {

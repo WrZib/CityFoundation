@@ -11,6 +11,7 @@ internal sealed partial class WoodworkingCardWindow : Window
 {
     public Guid BuildingId { get; }
 
+    // Открывает карточку комплекса, подключает ремонт и периодическое обновление показателей.
     public WoodworkingCardWindow(Window owner, MainViewModel model, World world, Guid buildingId)
     {
         InitializeComponent();
@@ -33,6 +34,7 @@ internal sealed partial class WoodworkingCardWindow : Window
         Refresh();
         timer.Start();
 
+        // Показывает остатки сырья, выпуск изделий, текущее состояние производства и износ комплекса.
         void Refresh()
         {
             if (!ReferenceEquals(model.World, world) || !model.IsReady) { RepairButton.IsEnabled = false; return; }
