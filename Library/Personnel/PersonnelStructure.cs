@@ -77,7 +77,7 @@ public sealed partial class PersonnelService
     {
         var state = world.City.Personnel;
         var organization = Require(state.Organizations, o => o.Id == organizationId, "Организация");
-        var building = Require(world.City.Buildings, b => b.Id == buildingId && b.Kind == BuildingKind.Workplace, "Предприятие");
+        var building = Require(world.City.Buildings, b => b.Id == buildingId && (b.Kind == BuildingKind.Workplace || b.Kind == BuildingKind.MedicalClinic || b.Kind == BuildingKind.MedicalHospital), "Предприятие");
         if (state.Sites.Any(s => s.BuildingId == buildingId))
             throw new InvalidOperationException("Предприятие уже подключено к кадровому управлению.");
 
@@ -326,6 +326,38 @@ public sealed partial class PersonnelService
     }
 
     public sealed record MedicalStaffSpec(string DivisionName, string JobName, JobRole Role, EducationLevel Education, int Count);
+
+    internal static void CheckServiceRoom(PersonnelState state, int departments, int divisions, int jobs, int seats)
+    {
+        if (CityBuildingService.WorkplaceCapacity < seats)
+            throw new InvalidOperationException("В здании недостаточно места для штата службы.");
+        EnsureRoom(state.Organizations.Count, 1);
+        EnsureRoom(state.Sites.Count, 1);
+        EnsureStaffRoom(state, departments, divisions, jobs, seats);
+    }
+
+    internal void CreateServiceStaff(World world, CityBuilding building, string departmentName, IReadOnlyList<ServiceStaffSpec> staff)
+    {
+        var organization = CreateOrganization(world, building.Name);
+        var site = AttachSite(world, organization.Id, building.Id);
+        var department = CreateDepartment(world, organization.Id, departmentName);
+
+        foreach (var group in staff.GroupBy(s => s.DivisionName))
+        {
+            var division = CreateDivision(world, department.Id, group.Key);
+            foreach (var spec in group)
+            {
+                var job = CreateJob(world, organization.Id, spec.JobName, spec.Role, spec.Education);
+                for (int i = 0; i < spec.Count; i++)
+                {
+                    var seat = CreatePosition(world, site.Id, division.Id, job.Id);
+                    SetVacancy(world, seat.Id, true, true);
+                }
+            }
+        }
+    }
+
+    public sealed record ServiceStaffSpec(string DivisionName, string JobName, JobRole Role, EducationLevel Education, int Count);
 
     internal static void EnsureRoom(int count, int additional, int limit = StructureLimit)
     {

@@ -94,6 +94,24 @@ public sealed class EducationFacilityService
         facility.History.Add(new(world.Clock.Now, message));
         if (facility.History.Count > HistoryLimit) facility.History.RemoveAt(0);
     }
+
+    internal static void RegisterGraduate(World world, Guid schoolId, string studentName)
+    {
+        var facility = Find(world, schoolId);
+        if (facility == null) return;
+
+        facility.Stats.Graduated++;
+        Record(world, facility, $"{studentName} завершил(а) обучение.");
+        world.City.Education.Touch();
+    }
+
+    internal static void RegisterEnrollment(World world, Guid schoolId, string studentName)
+    {
+        var facility = Find(world, schoolId);
+        if (facility == null) return;
+        facility.Stats.Enrolled++;
+        world.City.Education.Touch();
+    }
 }
 
 public sealed record EducationFacilitySummary(

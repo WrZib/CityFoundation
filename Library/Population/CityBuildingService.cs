@@ -7,6 +7,8 @@ using Library.Models;
 using Library.Personnel;
 using Library.Textile;
 using Library.Transport;
+using Library.PoliceService;
+using Library.FireService;
 
 namespace Library.Population;
 
@@ -70,6 +72,8 @@ public sealed class CityBuildingService
             {
                 BuildingKind.Home => 8,
                 BuildingKind.Workplace => 20,
+                BuildingKind.MedicalClinic => 20,
+                BuildingKind.MedicalHospital => 20,
                 BuildingKind.FactoryWorkshop => 30,
                 BuildingKind.AutoPlant => 100,
                 _ => 30
@@ -82,7 +86,7 @@ public sealed class CityBuildingService
             },
             AwardedEducation = kind switch { BuildingKind.School => EducationLevel.Secondary,
                 BuildingKind.College => EducationLevel.Vocational, BuildingKind.University => EducationLevel.Higher, _ => EducationLevel.None },
-            StudyDaysRequired = kind switch { BuildingKind.College => 360, BuildingKind.University => 720, _ => 180 }
+            StudyDaysRequired = kind switch { BuildingKind.College => 180, BuildingKind.University => 360, _ => 180 }
         };
         if (kind == BuildingKind.Airport) building.Capacity = ScheduledTransportService.PlaneCapacity;
         if (kind == BuildingKind.Seaport) building.Capacity = ScheduledTransportService.ShipCapacity;
@@ -110,6 +114,9 @@ public sealed class CityBuildingService
         TextileFactoryService.Remove(world, id);
         MedicalFacilityService.Remove(world, id);
         EducationFacilityService.Remove(world, id);
+        FireStationService.Remove(world, id);
+        PoliceFacilityService.Remove(world, id);
+
         Library.Industry.IndustryService.RemoveForBuilding(world, id);
         world.City.Buildings.Remove(building);
         foreach (var household in world.City.Households.Where(h => h.HomeId == id)) household.HomeId = null;

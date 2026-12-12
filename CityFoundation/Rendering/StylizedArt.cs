@@ -14,7 +14,7 @@ public static class StylizedArt
         {
             dc.PushTransform(new ScaleTransform(unit, unit));
             var wall = kind switch { BuildingKind.Home => Color.FromRgb(229, 214, 175), BuildingKind.Workplace => Color.FromRgb(177, 177, 157),
-                BuildingKind.School => Color.FromRgb(221, 196, 149), _ => Color.FromRgb(208, 202, 180) };
+                BuildingKind.School => Color.FromRgb(221, 196, 149), BuildingKind.MedicalClinic or BuildingKind.MedicalHospital => Color.FromRgb(200, 220, 230), _ => Color.FromRgb(208, 202, 180) };
             var roof = kind switch { BuildingKind.Home => variant % 3 == 0 ? Color.FromRgb(137, 91, 76) : variant % 3 == 1 ? Color.FromRgb(102, 128, 120) : Color.FromRgb(164, 111, 79),
                 BuildingKind.Workplace => Color.FromRgb(104, 125, 126), BuildingKind.School => Color.FromRgb(134, 101, 81), _ => Color.FromRgb(109, 124, 146) };
             double height = kind == BuildingKind.Home ? .38 + (variant % 2) * .18 : kind == BuildingKind.Workplace ? .46 : .67;
@@ -64,6 +64,11 @@ public static class StylizedArt
             }
             else
                 Box(dc, -.11, -.11, .11, .11, height + .17, Shade(wall, 1.06), roof, height);
+            if (kind is BuildingKind.MedicalClinic or BuildingKind.MedicalHospital)
+            {
+                var crossColor = Color.FromRgb(220, 50, 50);
+                Polygon(dc, Solid(crossColor), P(-.1, -.1, height + .01), P(.1, -.1, height + .01), P(.1, .1, height + .01), P(-.1, .1, height + .01));
+            }
             for (int floor = 0; kind is not (BuildingKind.Airport or BuildingKind.Seaport or BuildingKind.BusStop or BuildingKind.TransitControlCenter) && floor < (housing?.Floors ?? (height > .5 ? 2 : 1)); floor++)
             for (int i = 0; i < 3; i++)
             {
@@ -113,7 +118,9 @@ public static class StylizedArt
         drawing.Freeze(); return drawing;
     }
 
-    public static Drawing Actor(bool person, bool bus, bool blocked, int dx, int dy, double unit, bool aircraft = false, bool ship = false)
+    public static Drawing Actor(bool person, bool bus, bool blocked, int dx, int dy, double unit, bool aircraft = false, bool ship = false,
+        bool fireTruck = false, bool policeCar = false
+        )
     {
         var drawing = new DrawingGroup();
         using (var dc = drawing.Open())
@@ -149,10 +156,14 @@ public static class StylizedArt
             }
             else
             {
-                double half = bus ? .22 : .135, across = bus ? .0525 : .0425;
+                double half = bus ? .22 : fireTruck ? .19 : .135, across = bus ? .0525 : fireTruck ? .05 : .0425;
                 double x = dx != 0 ? half : across, y = dy != 0 ? half : across;
-                Color body = blocked ? Color.FromRgb(202, 107, 86) : bus ? Color.FromRgb(91, 157, 145) : Color.FromRgb(115, 152, 177);
-                Box(dc, -x, -y, x, y, bus ? .13 : .085, body, Shade(body, 1.25));
+                Color body = blocked ? Color.FromRgb(202, 107, 86)
+                    : fireTruck ? Color.FromRgb(210, 46, 42)
+                    : policeCar ? Color.FromRgb(42, 92, 180)
+                    : bus ? Color.FromRgb(91, 157, 145)
+                    : Color.FromRgb(115, 152, 177);
+                Box(dc, -x, -y, x, y, bus ? .13 : fireTruck ? .12 : .085, body, Shade(body, 1.25));
                 double h = bus ? .105 : .065;
                 if (dx != 0)
                     for (double at = -x + .025; at < x - .025; at += .065)

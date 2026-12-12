@@ -1,17 +1,19 @@
 
+using CityFoundation.ViewModels;
+using Library.Construction;
+using Library.FireService;
+using Library.Models;
+using Library.PoliceService;
+using Library.Population;
+using Library.Terrain;
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Threading;
-using System.Threading.Tasks;
-using Library.Models;
-using Library.Construction;
-using Library.Population;
-using Library.Terrain;
-using CityFoundation.ViewModels;
 
 namespace CityFoundation.Rendering;
 
@@ -41,6 +43,10 @@ public class WorldMapRenderer : IDisposable
     public Task WaitForTerrainAsync() => meshScene?.WhenIdle ?? Task.CompletedTask;
     public async Task SetTerrainMeshModeAsync(bool enabled)
     { UseTerrainMesh = enabled; if (currentWorld != null) await SetWorldAsync(currentWorld); }
+    public void SetResourcesVisible(bool visible)
+    {
+        meshScene?.SetResourcesVisible(visible);
+    }
     public bool FocusHill()
     { if (meshScene == null) return false; meshScene.FocusHill(ViewportInsets); return true; }
     private Action<RoadCell>? mapAction;
@@ -78,10 +84,14 @@ public class WorldMapRenderer : IDisposable
         if (!cycle) cell ??= PickConstructionCell(screen);
         var candidate = currentWorld.City.Buildings.FirstOrDefault(b => b.Cell == cell);
         building = candidate;
-		if (candidate == null || candidate.Kind is not (BuildingKind.Home or BuildingKind.Airport or BuildingKind.Seaport) &&
-					!currentWorld.City.Textile.Factories.Any(f => f.BuildingId == candidate.Id) &&
-					!currentWorld.City.Industry.Processors.Any(p => p.BuildingId == candidate.Id) &&
-					!currentWorld.City.Industry.PowerPlants.Any(p => p.BuildingId == candidate.Id))
+        if (candidate == null || candidate.Kind is not (BuildingKind.Home or BuildingKind.Airport or BuildingKind.Seaport or
+                BuildingKind.MedicalClinic or BuildingKind.MedicalHospital or BuildingKind.School or BuildingKind.College or BuildingKind.University) &&
+            !currentWorld.City.Textile.Factories.Any(f => f.BuildingId == candidate.Id) &&
+            !currentWorld.City.Industry.Processors.Any(p => p.BuildingId == candidate.Id) &&
+            !currentWorld.City.Industry.PowerPlants.Any(p => p.BuildingId == candidate.Id) &&
+            !currentWorld.City.Healthcare.Facilities.Any(f => f.BuildingId == candidate.Id) &&
+            FireStationService.Find(currentWorld, candidate.Id) == null &&
+            PoliceFacilityService.Find(currentWorld, candidate.Id) == null)
             return false;
         BuildingSelected?.Invoke(candidate.Id);
         return true;

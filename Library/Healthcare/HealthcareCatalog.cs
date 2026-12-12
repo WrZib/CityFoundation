@@ -59,7 +59,8 @@ namespace Library.Healthcare
                         [MedicalSpecialization.Cardiologist] = 1,
                         [MedicalSpecialization.Neurologist] = 1,
                         [MedicalSpecialization.Traumatologist] = 1,
-                        [MedicalSpecialization.Anesthesiologist] = 1
+                        [MedicalSpecialization.Anesthesiologist] = 1,
+                        [MedicalSpecialization.Paramedic] = 2
                     },
                     new Dictionary<AmbulanceKind, int>
                     {
@@ -75,6 +76,7 @@ namespace Library.Healthcare
                     {
                         [MedicalSpecialization.Therapist] = 3,
                         [MedicalSpecialization.Surgeon] = 3,
+                        [MedicalSpecialization.Paramedic] = 1
                     },
                     new Dictionary<AmbulanceKind, int>()
                     {
@@ -157,5 +159,53 @@ namespace Library.Healthcare
         /// <returns>Подходит ли</returns>
         public static bool CanServe(AmbulanceKind kind, CallSeverity severity) =>
             AllowedKinds(severity).Contains(kind);
+
+
+        public static string SpecializationName(MedicalSpecialization spec) => spec switch
+        {
+            MedicalSpecialization.Therapist => "Терапевт",
+            MedicalSpecialization.Pediatrician => "Педиатр",
+            MedicalSpecialization.Surgeon => "Хирург",
+            MedicalSpecialization.Cardiologist => "Кардиолог",
+            MedicalSpecialization.Neurologist => "Невролог",
+            MedicalSpecialization.Traumatologist => "Травматолог",
+            MedicalSpecialization.Anesthesiologist => "Анестезиолог",
+            MedicalSpecialization.Paramedic => "Фельдшер скорой",
+            _ => spec.ToString()
+        };
+
+        public static string SeverityName(CallSeverity severity) => severity switch
+        {
+            CallSeverity.Basic => "Обычный",
+            CallSeverity.Emergency => "Срочный",
+            CallSeverity.Resuscitation => "Критический",
+            _ => severity.ToString()
+        };
+
+
+        public static string CrewStatusName(CrewStatus status) => status switch
+        {
+            CrewStatus.NotOnCall => "На базе",
+            CrewStatus.OnTheWay => "В пути",
+            CrewStatus.OnCall => "На вызове",
+            CrewStatus.Transporting => "Везет в больницу",
+            CrewStatus.CrewReturn => "Возвращается",
+            CrewStatus.WaitingForBed => "Ожидает койку",
+            _ => status.ToString()
+        };
+
+        public static string DepartmentToName(MedicalDepartments dept) => dept switch
+        {
+            MedicalDepartments.Therapy => "Терапия",
+            MedicalDepartments.Pediatrics => "Педиатрия",
+            MedicalDepartments.Surgery => "Хирургия",
+            MedicalDepartments.Cardiology => "Кардиология",
+            MedicalDepartments.Neurology => "Неврология",
+            MedicalDepartments.Traumatology => "Травматология",
+            MedicalDepartments.IntensiveCare => "Реанимация",
+            MedicalDepartments.Diagnostics => "Диагностика",
+            MedicalDepartments.Emergency => "Неотложная помощь",
+            _ => dept.ToString()
+        };
     }
 }

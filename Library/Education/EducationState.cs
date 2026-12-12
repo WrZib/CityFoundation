@@ -8,8 +8,9 @@ namespace Library.Education
     public sealed class EducationState
     {
         public List<EducationFacility> Facilities { get; set; } = new();
+        public DateTime LastProcessedDate { get; set; } = DateTime.MinValue;
         [JsonIgnore] public long Revision { get; private set; }
-        internal void Touch() => Revision++;
+        public void Touch() => Revision++;
     }
 
     public sealed class EducationFacility

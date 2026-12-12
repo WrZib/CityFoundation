@@ -15,7 +15,12 @@ public sealed partial class TerrainMeshScene : IDisposable
     public Viewport3D View { get; } = new() { IsHitTestVisible = false, ClipToBounds = false };
     public TerrainHeightField Field { get; private set; } = null!;
     private readonly OrthographicCamera camera = new() { NearPlaneDistance = .1, FarPlaneDistance = 100000 };
-    private readonly ModelVisual3D terrainVisual = new(), roadVisual = new(), buildingVisual = new(), natureVisual = new(), overlayVisual = new();
+    private readonly ModelVisual3D terrainVisual = new(),
+    roadVisual = new(),
+    buildingVisual = new(),
+    natureVisual = new(),
+    resourceVisual = new(),
+    overlayVisual = new();
     private readonly CancellationTokenSource shutdown = new();
     private readonly CancellationToken lifetime;
     private readonly World world;
@@ -25,6 +30,7 @@ public sealed partial class TerrainMeshScene : IDisposable
     private Vector pan;
     private double width, height;
     private bool disposed, grid;
+    private bool resourcesVisible;
     private long roadRevision = -1, cityRevision = -1;
     private Task pending = Task.CompletedTask;
     private Exception? lastFailure;
@@ -52,7 +58,12 @@ public sealed partial class TerrainMeshScene : IDisposable
     public TerrainMeshScene(Canvas host, World world, CancellationToken lifetime)
     {
         this.host = host; this.world = world; this.lifetime = lifetime; View.Camera = camera;
-        View.Children.Add(terrainVisual); View.Children.Add(roadVisual); View.Children.Add(buildingVisual); View.Children.Add(natureVisual); View.Children.Add(overlayVisual);
+        View.Children.Add(terrainVisual);
+        View.Children.Add(roadVisual);
+        View.Children.Add(buildingVisual);
+        View.Children.Add(natureVisual);
+        View.Children.Add(resourceVisual);
+        View.Children.Add(overlayVisual);
         View.Children.Add(new ModelVisual3D { Content = new AmbientLight(Colors.White) });
         Panel.SetZIndex(View, 0); host.Children.Add(View); Resize();
     }
@@ -202,5 +213,10 @@ public sealed partial class TerrainMeshScene : IDisposable
         }
         double low = mesh.MinimumHeight / MetersPerUnit, high = Math.Max(mesh.MaximumHeight, water.Count == 0 ? mesh.MaximumHeight : water.Max(f => f.A.Height)) / MetersPerUnit;
         return new(mesh, water, new Rect3D(x * 128 / 5.0, low, y * 128 / 5.0, Math.Min(128, Field.Width - x * 128) / 5, Math.Max(.001, high - low), Math.Min(128, Field.Height - y * 128) / 5), batch.Finish(true), batch.TriangleCount);
+    }
+    public void SetResourcesVisible(bool visible)
+    {
+        resourcesVisible = visible;
+        RebuildResources();
     }
 }

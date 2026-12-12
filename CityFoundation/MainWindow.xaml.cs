@@ -12,13 +12,20 @@ using CityFoundation.Rendering;
 using CityFoundation.ViewModels;
 using CityFoundation.ViewModels.Personnel;
 using CityFoundation.ViewModels.Textile;
+using CityFoundation.ViewModels.Mining;
 using CityFoundation.Services;
 using Microsoft.Win32;
 using System.Windows.Threading;
 using Library.Population;
 using Library.Textile;
+using Library.Healthcare;
+using Library.Education;
 using Library.Industry;
 using System.Windows.Media;
+using Library.FireService;
+using CityFoundation.ViewModels.FireService;
+using Library.PoliceService;
+using CityFoundation.ViewModels.PoliceService;
 
 namespace CityFoundation;
 
@@ -35,6 +42,7 @@ public partial class MainWindow : Window
     private string? _activeCategory;
     private string? _activeTool;
     private BudgetWindow? budgetWindow;
+    private bool resourcesVisible;
 
 
 
@@ -132,6 +140,10 @@ public partial class MainWindow : Window
         busStopWindow?.Close(); busStopWindow = null;
         transitControlWindow?.Close(); transitControlWindow = null;
         industryWindow?.Close(); industryWindow = null;
+        fireList?.Close(); fireList = null;
+        fireCard?.Close(); fireCard = null;
+        policeList?.Close(); policeList = null;
+        policeCard?.Close(); policeCard = null;
         viewModel.Status = "Отрисовка карты...";
         await renderer!.SetWorldAsync(viewModel.World!);
         if (viewModel.World!.City.Buildings.Count > 0) renderer.FocusCity();
@@ -290,7 +302,7 @@ public partial class MainWindow : Window
         foreach (var tool in tag == "Roads" ? GetRoadTools() : GetToolsForCategory(tag))
         {
             var b = new Button { Content = GetToolLabel(tool), Tag = tool };
-            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy"))
+            if (tag is not ("Roads" or "Housing" or "Industry" or "Services" or "Population" or "Transport" or "Nature" or "Economy" or "Extraction"))
             {
                 b.ToolTip = "Этот раздел пока недоступен.";
                 ToolTipService.SetShowOnDisabled(b, true);
@@ -331,9 +343,15 @@ public partial class MainWindow : Window
         "TEXTILE_Build" => "Построить текстильную фабрику",
         "TEXTILE_List" => "Текстильные предприятия",
         "INDUSTRY_Manager" => "Переработка ресурсов и энергетика",
-        "BUILD_School" => "Школа · 30 мест",
-        "BUILD_College" => "Колледж · 30 мест",
-        "BUILD_University" => "Университет · 30 мест",
+        "EDU_School" => "Школа",
+        "EDU_College" => "Колледж",
+        "EDU_University" => "Университет",
+        "EDU_List" => "Список учебных заведений",
+        "MED_Clinic" => "Поликлиника",
+        "MED_Hospital" => "Городская больница",
+        "MED_PrivateHospital" => "Частная больница",
+        "MED_Center" => "Медцентр",
+        "MED_List" => "Список мед. учреждений",
         "BUILD_Airport" => "Построить аэропорт",
         "BUILD_Seaport" => "Построить морской порт",
         "BUILD_BusStop" => "Построить автобусную остановку",
@@ -343,6 +361,23 @@ public partial class MainWindow : Window
         "POP_Demo" => "Демонстрационный район",
         "POP_Bus" => "Автобус по зданиям",
         "POP_Personnel" => "Кадровая политика",
+        "FIRE_Post" => "Пожарный пост · 1 авто",
+        "FIRE_Station" => "Пожарная часть · 3 авто",
+        "FIRE_Center" => "Центр МЧС · 5 авто",
+        "FIRE_List" => "Пожарные части (МЧС)",
+        "POLICE_Post" => "Опорный пункт · 1 авто",
+        "POLICE_Department" => "Отдел полиции · 3 авто",
+        "POLICE_Swat" => "База ОМОН · 4 авто",
+        "POLICE_Prison" => "Колония (УИС) · 40 мест",
+        "POLICE_List" => "Полиция и УИС",
+        "EXT_Coal" => "Угольная шахта",
+        "EXT_Iron" => "Железный рудник",
+        "EXT_Oil" => "Нефтяная вышка",
+        "EXT_Copper" => "Медный рудник",
+        "EXT_Wood" => "Лесопилка",
+        "EXT_Gas" => "Газовая скважина",
+        "EXT_Remove" => "Снести предприятие",
+        "NAT_Resources" => "Природные ресурсы",
         _ => tool
     };
 
@@ -353,7 +388,23 @@ public partial class MainWindow : Window
         if (sender is not Button btn) return;
         _activeTool = btn.Tag?.ToString();
 
-        renderer?.ClearPaintBrush();   // сброс прошлого инструмента
+        renderer?.ClearPaintBrush();
+        if (_activeTool == "NAT_Resources")
+        {
+            resourcesVisible = !resourcesVisible;
+
+            renderer?.SetResourcesVisible(resourcesVisible);
+
+            ResourcesLegend.Visibility = resourcesVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+            viewModel.Status = resourcesVisible
+                ? "Отображаются природные ресурсы."
+                : "Отображение природных ресурсов выключено.";
+
+            return;
+        }
         if (_activeTool == "Бюджет")
         {
             OpenBudget();
@@ -367,6 +418,33 @@ public partial class MainWindow : Window
         if (_activeTool == "HOME_List") { OpenHousingBrowser(); return; }
         if (_activeTool == "POP_Personnel") { OpenPersonnel(); return; }
         if (_activeTool == "TEXTILE_List") { OpenTextileList(); return; }
+        if (_activeTool == "FIRE_List") { OpenFireStationList(); return; }
+        if (_activeTool is "FIRE_Post" or "FIRE_Station" or "FIRE_Center")
+        {
+            var fireType = _activeTool switch
+            {
+                "FIRE_Post" => FireStationType.FirePost,
+                "FIRE_Center" => FireStationType.EmercomCenter,
+                _ => FireStationType.FireStation
+            };
+            renderer?.SetMapTool(cell => viewModel.PlaceFireStation(cell, fireType), groundPlacement: true);
+            viewModel.Status = "Выберите свободную пригодную клетку рядом с дорогой для подразделения МЧС.";
+            return;
+        }
+        if (_activeTool == "POLICE_List") { OpenPoliceFacilityList(); return; }
+        if (_activeTool is "POLICE_Post" or "POLICE_Department" or "POLICE_Swat" or "POLICE_Prison")
+        {
+            var policeType = _activeTool switch
+            {
+                "POLICE_Post" => PoliceFacilityType.PolicePost,
+                "POLICE_Swat" => PoliceFacilityType.SwatBase,
+                "POLICE_Prison" => PoliceFacilityType.CorrectionalFacility,
+                _ => PoliceFacilityType.PoliceDepartment
+            };
+            renderer?.SetMapTool(cell => viewModel.PlacePoliceFacility(cell, policeType), groundPlacement: true);
+            viewModel.Status = "Выберите свободную пригодную клетку рядом с дорогой для подразделения полиции / УИС.";
+            return;
+        }
         if (_activeTool == "INDUSTRY_Manager") { OpenIndustryManager(); return; }
         if (_activeTool == "TEXTILE_Build")
         {
@@ -374,6 +452,17 @@ public partial class MainWindow : Window
             viewModel.Status = "Выберите свободную пригодную клетку рядом с дорогой.";
             return;
         }
+
+        if (_activeTool == "MED_List") { OpenMedicalList(); return; }
+        if (_activeTool == "MED_Clinic") { renderer?.SetMapTool(viewModel.PlaceMedicalClinic, groundPlacement: true); viewModel.Status = "Выберите клетку для поликлиники."; return; }
+        if (_activeTool == "MED_Hospital") { renderer?.SetMapTool(viewModel.PlaceMedicalHospital, groundPlacement: true); viewModel.Status = "Выберите клетку для больницы."; return; }
+        if (_activeTool == "MED_PrivateHospital") { renderer?.SetMapTool(viewModel.PlaceMedicalPrivateHospital, groundPlacement: true); viewModel.Status = "Выберите клетку для частной больницы."; return; }
+        if (_activeTool == "MED_Center") { renderer?.SetMapTool(viewModel.PlaceMedicalCenter, groundPlacement: true); viewModel.Status = "Выберите клетку для медцентра."; return; }
+
+        if (_activeTool == "EDU_School") { renderer?.SetMapTool(viewModel.PlaceSchool, groundPlacement: true); viewModel.Status = "Выберите клетку для школы."; return; }
+        if (_activeTool == "EDU_College") { renderer?.SetMapTool(viewModel.PlaceCollege, groundPlacement: true); viewModel.Status = "Выберите клетку для колледжа."; return; }
+        if (_activeTool == "EDU_University") { renderer?.SetMapTool(viewModel.PlaceUniversity, groundPlacement: true); viewModel.Status = "Выберите клетку для университета."; return; }
+        if (_activeTool == "EDU_List") { OpenEducationList(); return; }
 
         if (_activeTool is "ROUTE_Car" or "ROUTE_Walk")
         {
@@ -440,8 +529,54 @@ public partial class MainWindow : Window
 
             return;
         }
+
+        if (_activeTool == "EXT_Coal")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceCoalMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с угольным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Iron")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceIronMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с железным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Oil")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceOilRig(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с нефтяным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Copper")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceCopperMine(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с медным месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Wood")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceWoodMill(cell), groundPlacement: true);
+            viewModel.Status = "Выберите свободную клетку у дороги для лесопилки.";
+            return;
+        }
+        if (_activeTool == "EXT_Gas")
+        {
+            renderer?.SetMapTool(cell => viewModel.PlaceGasWell(cell), groundPlacement: true);
+            viewModel.Status = "Выберите клетку рядом с газовым месторождением.";
+            return;
+        }
+        if (_activeTool == "EXT_Remove")
+        {
+            renderer?.SetMapTool(cell => viewModel.RemoveExtractionSite(cell), groundPlacement: true);
+            viewModel.Status = "Выберите предприятие добычи для сноса.";
+            return;
+        }
+
         if (_activeTool is not ("POP_Demo" or "POP_Bus"))
             viewModel.ReportFailure("Инструмент недоступен", $"«{btn.Content}» пока не реализован. Сейчас доступны дороги, здания, заселение, жители, маршруты и автобусы.");
+
+
     }
 
     private void PlaceNatureObject(RoadCell cell)
@@ -532,6 +667,10 @@ public partial class MainWindow : Window
     private PersonnelWindow? personnelWindow;
     private TextileFactoryListWindow? textileList;
     private TextileFactoryCardWindow? textileCard;
+    private FireStationListWindow? fireList;
+    private FireStationCardWindow? fireCard;
+    private PoliceFacilityListWindow? policeList;
+    private PoliceFacilityCardWindow? policeCard;
     private IndustryWindow? industryWindow;
     private IndustryFacilityCardWindow? industryFacilityCard;
     private TerminalWindow? terminalWindow;
@@ -548,6 +687,10 @@ public partial class MainWindow : Window
         else if (viewModel.World!.City.Industry.Processors.Any(p => p.BuildingId == id) ||
                  viewModel.World.City.Industry.PowerPlants.Any(p => p.BuildingId == id)) OpenIndustryFacilityCard(id);
         else if (TextileFactoryService.Find(viewModel.World!, id) != null) OpenTextileCard(id);
+        else if (MedicalFacilityService.Find(viewModel.World!, id) != null) OpenMedicalCard(id);
+        else if (EducationFacilityService.Find(viewModel.World!, id) != null) OpenEducationCard(id);
+        else if (FireStationService.Find(viewModel.World!, id) != null) OpenFireStationCard(id);
+        else if (PoliceFacilityService.Find(viewModel.World!, id) != null) OpenPoliceFacilityCard(id);
         else OpenHousingCard(id);
     }
 
@@ -734,13 +877,201 @@ public partial class MainWindow : Window
         textileCard.Show();
     }
 
+    private MedicalFacilityListWindow? medicalList;
+    private MedicalFacilityCardWindow? medicalCard;
+
+    private void OpenMedicalList()
+    {
+        if (!viewModel.EnsureReady("Медицинские учреждения")) return;
+        if (medicalList != null)
+        {
+            if (!medicalList.IsVisible) medicalList.Show();
+            medicalList.Activate();
+            return;
+        }
+
+        var listVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityListViewModel(
+            viewModel,
+            OpenMedicalCard,
+            FocusMedicalOnMap,
+            null
+        );
+
+        medicalList = new MedicalFacilityListWindow(this, listVm);
+        medicalList.Closed += (_, _) => medicalList = null;
+        medicalList.Show();
+    }
+
+    private void FocusMedicalOnMap(Guid id)
+    {
+        var building = viewModel.World?.City.Buildings.FirstOrDefault(b => b.Id == id);
+        if (building != null)
+        {
+            renderer?.FocusPosition(MapPosition.Center(building.Cell));
+            medicalList?.Hide();
+            Activate();
+        }
+    }
+
+    private void OpenMedicalCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка учреждения")) return;
+
+        if (medicalCard?.DataContext is CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel current && current.BuildingId == id)
+        {
+            medicalCard.Activate();
+            return;
+        }
+
+        medicalCard?.Close();
+        var cardVm = new CityFoundation.ViewModels.Healthcare.MedicalFacilityCardViewModel(viewModel, id, orgId => OpenPersonnel(orgId));
+        medicalCard = new MedicalFacilityCardWindow(this, cardVm);
+        medicalCard.Closed += (_, _) => medicalCard = null;
+        medicalCard.Show();
+    }
+
+    private EducationFacilityListWindow? educationList;
+    private EducationFacilityCardWindow? educationCard;
+
+    private void OpenEducationList()
+    {
+        if (!viewModel.EnsureReady("Учебные заведения")) return;
+        if (educationList != null)
+        {
+            if (!educationList.IsVisible) educationList.Show();
+            educationList.Activate();
+            return;
+        }
+
+        var listVm = new CityFoundation.ViewModels.Education.EducationFacilityListViewModel(
+            viewModel,
+            OpenEducationCard,
+            id =>
+            {
+                var b = viewModel.World?.City.Buildings.FirstOrDefault(x => x.Id == id);
+                if (b != null)
+                {
+                    renderer?.FocusPosition(MapPosition.Center(b.Cell));
+                    educationList?.Hide();
+                    Activate();
+                }
+            }
+        );
+
+        educationList = new EducationFacilityListWindow(this, listVm);
+        educationList.Closed += (_, _) => educationList = null;
+        educationList.Show();
+    }
+
+    private void OpenEducationCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка учебного заведения")) return;
+
+        if (educationCard?.DataContext is CityFoundation.ViewModels.Education.EducationFacilityCardViewModel current && current.BuildingId == id)
+        {
+            educationCard.Activate();
+            return;
+        }
+
+        educationCard?.Close();
+        var cardVm = new CityFoundation.ViewModels.Education.EducationFacilityCardViewModel(viewModel, id);
+
+        educationCard = new EducationFacilityCardWindow(this, cardVm);
+        educationCard.Closed += (_, _) => educationCard = null;
+        educationCard.Show();
+    }
+    private void OpenFireStationList()
+    {
+        if (!viewModel.EnsureReady("Пожарные службы")) return;
+        if (fireList != null)
+        {
+            if (!fireList.IsVisible) fireList.Show();
+            fireList.Activate();
+            return;
+        }
+        fireList = new FireStationListWindow(this, new FireStationListViewModel(viewModel, OpenFireStationCard, id =>
+        {
+            var station = viewModel.World!.City.Buildings.FirstOrDefault(b => b.Id == id);
+            if (station == null) { viewModel.ReportFailure("Найти часть", "Подразделение уже снесено."); return; }
+            renderer?.FocusPosition(MapPosition.Center(station.Cell));
+            fireList?.Hide();
+            Activate();
+        }, id => OpenPersonnel(id)));
+        fireList.Closed += (_, _) => fireList = null;
+        fireList.Show();
+    }
+
+    private void OpenFireStationCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка МЧС")) return;
+        if (FireStationService.Find(viewModel.World!, id) == null)
+        {
+            viewModel.ReportFailure("Карточка МЧС", "Подразделение уже снесено.");
+            return;
+        }
+        if (fireCard?.DataContext is FireStationCardViewModel current && current.BuildingId == id)
+        {
+            fireCard.Activate();
+            return;
+        }
+        fireCard?.Close();
+        fireCard = new FireStationCardWindow(this, new FireStationCardViewModel(viewModel, id, org => OpenPersonnel(org)));
+        fireCard.Closed += (_, _) => fireCard = null;
+        fireCard.Show();
+    }
+
+    private void OpenPoliceFacilityList()
+    {
+        if (!viewModel.EnsureReady("Полиция и УИС")) return;
+        if (policeList != null)
+        {
+            if (!policeList.IsVisible) policeList.Show();
+            policeList.Activate();
+            return;
+        }
+        policeList = new PoliceFacilityListWindow(this, new PoliceFacilityListViewModel(viewModel, OpenPoliceFacilityCard, id =>
+        {
+            var facility = viewModel.World!.City.Buildings.FirstOrDefault(b => b.Id == id);
+            if (facility == null) { viewModel.ReportFailure("Найти подразделение", "Подразделение уже снесено."); return; }
+            renderer?.FocusPosition(MapPosition.Center(facility.Cell));
+            policeList?.Hide();
+            Activate();
+        }, id => OpenPersonnel(id)));
+        policeList.Closed += (_, _) => policeList = null;
+        policeList.Show();
+    }
+
+    private void OpenPoliceFacilityCard(Guid id)
+    {
+        if (!viewModel.EnsureReady("Карточка полиции / УИС")) return;
+        if (PoliceFacilityService.Find(viewModel.World!, id) == null)
+        {
+            viewModel.ReportFailure("Карточка полиции / УИС", "Подразделение уже снесено.");
+            return;
+        }
+        if (policeCard?.DataContext is PoliceFacilityCardViewModel current && current.BuildingId == id)
+        {
+            policeCard.Activate();
+            return;
+        }
+        policeCard?.Close();
+        policeCard = new PoliceFacilityCardWindow(this, new PoliceFacilityCardViewModel(viewModel, id, org => OpenPersonnel(org)));
+        policeCard.Closed += (_, _) => policeCard = null;
+        policeCard.Show();
+    }
+
     private void ConfirmBuildingRemoval(RoadCell cell)
     {
         if (!viewModel.EnsureReady("Снос здания")) return;
         var world = viewModel.World!;
         var building = world.City.Buildings.FirstOrDefault(b => b.Cell == cell);
-        if (building != null && TextileFactoryService.DemolitionImpact(world, building.Id) is { } impact &&
-            MessageBox.Show(this, $"Снести «{building.Name}»?\n\n{impact}", "Снос фабрики",
+        var impact = building != null
+            ? TextileFactoryService.DemolitionImpact(world, building.Id)
+              ?? FireStationService.DemolitionImpact(world, building.Id)
+              ?? PoliceFacilityService.DemolitionImpact(world, building.Id)
+            : null;
+        if (building != null && impact != null &&
+            MessageBox.Show(this, $"Снести «{building.Name}»?\n\n{impact}", "Снос объекта",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         viewModel.RemoveBuilding(cell);
@@ -787,6 +1118,7 @@ public partial class MainWindow : Window
         "Population" => "Население",
         "Economy" => "Экономика",
         "Transport" => "Наземный, морской и воздушный транспорт",
+        "Extraction" => "Добыча ресурсов",
         _ => tag
     };
 
@@ -796,11 +1128,20 @@ public partial class MainWindow : Window
         "Housing" => new[] { "HOME_Detached", "HOME_Apartment", "HOME_HighRise", "HOME_List", "POP_Settle", "BUILD_Erase" },
         "Industry" => new[] { "BUILD_Workplace", "TEXTILE_Build", "TEXTILE_List", "INDUSTRY_Manager", "BUILD_Erase", "BUILD_FactoryWorkshop", "BUILD_AutoPlant" },
         "Utilities" => new[] { "Подстанция", "Водобашня", "Котельная", "Канализация", "Газопровод" },
-        "Services" => new[] { "BUILD_School", "BUILD_College", "BUILD_University", "BUILD_Erase" },
-        "Nature" => new[] { "Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь" },
+        "Services" => new[]
+        {
+            "EDU_School", "EDU_College", "EDU_University", "EDU_List", "MED_Clinic", "MED_Hospital",
+            "MED_PrivateHospital", "MED_Center", "MED_List", 
+            "FIRE_Post", "FIRE_Station", "FIRE_Center", "FIRE_List",
+            "POLICE_Post", "POLICE_Department", "POLICE_Swat", "POLICE_Prison", "POLICE_List",
+            "BUILD_Erase"
+        },
+        "Nature" => new[] {"Парк", "Велодорожка", "Озеленение", "Пруд", "Ель", "Лиственное дерево", "Тополь", "NAT_Resources" },
         "Population" => new[] { "POP_Settle", "POP_Demo", "POP_Personnel" },
         "Transport" => new[] { "BUILD_BusStop", "BUILD_TransitControlCenter", "BUILD_Airport", "BUILD_Seaport", "BUILD_Erase" },
-        "Economy" => new[] { "Бюджет", "Налоги", "Торговля", "Логистика" },
+        "Economy" => new[] { "Бюджет", "Налоги"},
+        "Extraction" => new[] { "EXT_Coal", "EXT_Iron", "EXT_Oil", "EXT_Copper", "EXT_Wood", "EXT_Gas", "EXT_Remove" },
+
         _ => Array.Empty<string>()
     };
 
@@ -849,4 +1190,16 @@ public partial class MainWindow : Window
         }
     }
 
-}
+
+    private void OpenExtraction_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && vm.World != null && vm.World.ExtractionSystem != null)
+        {
+            var extractionVm = new ExtractionViewModel(vm.World.ExtractionSystem, vm.World);
+            var window = new ExtractionWindow { DataContext = extractionVm, Owner = this };
+            window.Show();
+        }
+    }
+
+} 
+
