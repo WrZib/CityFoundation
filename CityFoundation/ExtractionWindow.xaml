@@ -27,14 +27,8 @@
                    Style="{StaticResource ModuleTitle}"/>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,5,0,10">
-            <Button Content="Построить предприятие"
-                    Command="{Binding AddSiteCommand}"
-                    Margin="0,0,5,0"/>
             <Button Content="Вкл/Выкл"
                     Command="{Binding ToggleSiteCommand}"
-                    Margin="0,0,5,0"/>
-            <Button Content="Удалить"
-                    Command="{Binding RemoveSiteCommand}"
                     Margin="0,0,5,0"/>
         </StackPanel>
 
