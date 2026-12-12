@@ -5,6 +5,7 @@ namespace Library.Incidents;
 
 public sealed class IncidentState
 {
+    public RandomIncidentSettings RandomEvents { get; set; } = new();
     public List<Tornado> Tornadoes { get; set; } = new();
     public List<FallenTree> FallenTrees { get; set; } = new();
     public List<VehicleBreakdown> Breakdowns { get; set; } = new();
@@ -54,7 +55,8 @@ public sealed class IncidentState
         var dumpCells = new HashSet<RoadCell>();
         var brokenVehicles = new HashSet<Guid>();
         var vehicles = world.City.Vehicles.Select(vehicle => vehicle.Id).ToHashSet();
-        if (state.BareGround.Any(cell => !Inside(cell)) || state.GeneratedTreeFallCells.Any(cell => !Inside(cell)) ||
+        if (state.RandomEvents == null || !state.RandomEvents.IsValid(world.Clock.ElapsedTicks / TimeSpan.TicksPerDay) ||
+            state.BareGround.Any(cell => !Inside(cell)) || state.GeneratedTreeFallCells.Any(cell => !Inside(cell)) ||
             state.RestoredGeneratedTrees.Overlaps(state.RemovedGeneratedTrees) ||
             state.RemovedGeneratedTrees.Any(point => !InsideTerrain(point)) ||
             state.RestoredGeneratedTrees.Any(point => !InsideTerrain(point) ||

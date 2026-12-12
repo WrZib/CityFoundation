@@ -13,7 +13,7 @@ namespace CityFoundation;
 
 public partial class IncidentWindow : Window
 {
-    internal enum Scenario { Tornado, FallenTree, Breakdown, Dump }
+    internal enum Scenario { Tornado, FallenTree, Breakdown, Dump, RandomEvents }
     private sealed record IncidentRow(Guid Id, string Label, string Details, string Action, bool CanRestoreTree = false);
     private sealed record VehicleChoiceRow(Guid Id, string Name, bool IsBroken)
     {
@@ -64,12 +64,14 @@ public partial class IncidentWindow : Window
             renderer.ClearIncidentVehicleSelection();
         }
         route = Array.Empty<RoadCell>();
+        ScenarioIcon.Data = IconFor(value);
         ScenarioTitle.Text = value switch
         {
             Scenario.Tornado => "Торнадо",
             Scenario.FallenTree => "Упавшее дерево",
             Scenario.Breakdown => "Поломка машины",
             Scenario.Dump => "Свалка",
+            Scenario.RandomEvents => "Случайные события",
             _ => "Управление инцидентами"
         };
         Instructions.Text = value switch
@@ -78,11 +80,15 @@ public partial class IncidentWindow : Window
             Scenario.FallenTree => "Выберите посаженное дерево. Если рядом несколько дорог, затем выберите, какую перекрыть.",
             Scenario.Breakdown => "Выберите автомобиль или автобус. При выборе в списке камера переместится к нему.",
             Scenario.Dump => $"Укажите радиус 1–{IncidentService.MaxDumpRadius} кл. и выберите свободное место на карте.",
+            Scenario.RandomEvents => "Шанс разыгрывается раз в игровой день. События могут начаться в любое время суток. Поломка ждёт, пока на дороге появится исправная машина.",
             _ => "Выберите активный инцидент, чтобы найти его на карте или устранить."
         };
         TornadoControls.Visibility = value == Scenario.Tornado ? Visibility.Visible : Visibility.Collapsed;
         DumpControls.Visibility = value == Scenario.Dump ? Visibility.Visible : Visibility.Collapsed;
         VehicleControls.Visibility = value == Scenario.Breakdown ? Visibility.Visible : Visibility.Collapsed;
+        RandomEventControls.Visibility = value == Scenario.RandomEvents ? Visibility.Visible : Visibility.Collapsed;
+        ActiveIncidentControls.Visibility = value == Scenario.RandomEvents ? Visibility.Collapsed : Visibility.Visible;
+        if (value == Scenario.RandomEvents) LoadRandomEventRules();
         SelectTargetButton.Visibility = value is Scenario.FallenTree or Scenario.Breakdown or Scenario.Dump
             ? Visibility.Visible : Visibility.Collapsed;
         StartButton.IsEnabled = false;
@@ -276,13 +282,15 @@ public partial class IncidentWindow : Window
     {
         if (scenario != Scenario.Tornado && world.City.Incidents.Tornadoes.Exists(tornado => tornado.Id == id))
             LocateScenario(Scenario.Tornado);
+        else if (scenario == Scenario.RandomEvents)
+            LocateScenario(null);
         Refresh(id);
     }
 
     // Обновляет список, сведения об инцидентах и список машин по текущему состоянию города.
     private void Refresh(Guid? selectId = null)
     {
-        if (!city.IsReady || !ReferenceEquals(city.World, world)) return;
+        if (!city.IsReady || !ReferenceEquals(city.World, world) || scenario == Scenario.RandomEvents) return;
         var state = world.City.Incidents;
         RestoreTornadoAftermath.IsEnabled = state.Tornadoes.Count == 0;
         if (scenario == Scenario.Breakdown)

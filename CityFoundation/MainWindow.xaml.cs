@@ -347,13 +347,15 @@ public partial class MainWindow : Window
                 () => ShowIncidentScenario(category.Title, category.Label, category.Scenario, category.Icon));
         AddIncidentMenuButton("Управление", "M1,3 H5 M8,3 H13 M5,1 V5 M1,9 H8 M11,9 H13 M8,7 V11",
             () => OpenIncidents(null));
+        AddIncidentMenuButton("Случайные события", "M2,2 H12 V12 H2 Z M4,4 H5 M7,7 H8 M9,10 H10",
+            () => OpenIncidents(IncidentWindow.Scenario.RandomEvents));
     }
 
     private void ShowIncidentScenario(string category, string label, IncidentWindow.Scenario scenario, string icon)
     {
         SubMenuTitle.Text = category;
         SubMenuPanel.Children.Clear();
-        AddIncidentMenuButton("К подразделам", "M7,1 L2,6 L7,11 M2,6 H13", ShowIncidentCategories);
+        AddIncidentMenuButton("Назад", "M7,1 L2,6 L7,11 M2,6 H13", ShowIncidentCategories);
         AddIncidentMenuButton(label, icon, () => OpenIncidents(scenario));
     }
 

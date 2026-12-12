@@ -11,6 +11,7 @@ public sealed class IncidentSystem : ISimulationSystem
     // Двигает активные торнадо по маршрутам и завершает те, которые дошли до конца.
     public void Update(World world, TimeSpan gameTimeStep)
     {
+        RandomIncidentGenerator.Update(world);
         var state = world.City.Incidents;
         if (state.Tornadoes.Count == 0) return;
         var complexes = world.City.Woodworking.ToDictionary(complex => complex.BuildingId);

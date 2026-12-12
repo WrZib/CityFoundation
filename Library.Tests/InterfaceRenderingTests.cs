@@ -61,14 +61,14 @@ public class InterfaceRenderingTests
                 foreach (var (category, scenario) in incidentMenu)
                 {
                     Assert.Equal("Инциденты", submenuTitle.Text);
-                    Assert.Equal(incidentMenu.Select(item => item.Category).Append("Управление"), submenu.Children.OfType<Button>().Select(button => button.Content));
+                    Assert.Equal(incidentMenu.Select(item => item.Category).Append("Управление").Append("Случайные события"), submenu.Children.OfType<Button>().Select(button => button.Content));
                     Assert.All(submenu.Children.OfType<Button>(), button => Assert.IsAssignableFrom<Geometry>(button.Tag));
                     var categoryButton = submenu.Children.OfType<Button>().Single(button => Equals(button.Content, category));
                     categoryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.Equal(category, submenuTitle.Text);
-                    Assert.Equal(new[] { "К подразделам", scenario }, submenu.Children.OfType<Button>().Select(button => button.Content));
+                    Assert.Equal(new[] { "Назад", scenario }, submenu.Children.OfType<Button>().Select(button => button.Content));
                     Assert.All(submenu.Children.OfType<Button>(), button => Assert.NotNull(button.ContentTemplate));
-                    var backButton = submenu.Children.OfType<Button>().Single(button => Equals(button.Content, "К подразделам"));
+                    var backButton = submenu.Children.OfType<Button>().Single(button => Equals(button.Content, "Назад"));
                     backButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
                 incidentsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

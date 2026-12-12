@@ -82,19 +82,25 @@ public static class IncidentService
     {
         if (radius is < 1 or > MaxDumpRadius)
             throw new InvalidOperationException("Радиус свалки за пределами допустимых значений.");
-        var grid = new ConstructionGrid(world);
-        var (x, y) = grid.GetWorldPosition(cell.X, cell.Y);
-        if (!Inside(world, cell) || world.GetCell(x, y) is not { Terrain: not TerrainType.Water } ||
-            world.RoadNetwork.Roads.ContainsKey(cell) || world.City.Buildings.Any(b => b.Cell == cell) ||
-            world.PlacedTrees.Any(t => t.X == cell.X && t.Y == cell.Y) ||
-            world.Ponds.Any(pond => cell.X >= pond.X && cell.Y >= pond.Y &&
-                cell.X < pond.X + pond.Width && cell.Y < pond.Y + pond.Height) ||
-            world.City.Incidents.Dumps.Any(dump => dump.Cell == cell))
+        if (!CanPlaceDump(world, cell))
             throw new InvalidOperationException("Выберите свободную клетку суши для свалки.");
         var incident = new DumpSite(world.City.NewId(), cell, radius, world.Clock.Now);
         world.City.Incidents.Dumps.Add(incident);
         Log(world, "На карте появилась свалка.");
         return incident;
+    }
+
+    // Проверяет место для свалки одинаково при ручном и случайном размещении.
+    internal static bool CanPlaceDump(World world, RoadCell cell)
+    {
+        var grid = new ConstructionGrid(world);
+        var (x, y) = grid.GetWorldPosition(cell.X, cell.Y);
+        return Inside(world, cell) && world.GetCell(x, y) is { Terrain: not TerrainType.Water } &&
+            !world.RoadNetwork.Roads.ContainsKey(cell) && !world.City.Buildings.Any(b => b.Cell == cell) &&
+            !world.PlacedTrees.Any(t => t.X == cell.X && t.Y == cell.Y) &&
+            !world.Ponds.Any(pond => cell.X >= pond.X && cell.Y >= pond.Y &&
+                cell.X < pond.X + pond.Width && cell.Y < pond.Y + pond.Height) &&
+            !world.City.Incidents.Dumps.Any(dump => dump.Cell == cell);
     }
 
     // Завершает выбранный инцидент и снимает его активные ограничения.
